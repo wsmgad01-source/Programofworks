@@ -14,7 +14,9 @@ let lastSubmissionsSnapshot = null;
 let refreshInProgress = false;
 let isAdminSessionVerified = false;
 let submissionsVersion = 0;
+let allSubmissions = [];
 const pendingReviewUpdates = new Map();
+const pendingReturnUpdates = new Map();
 
 EventApp.bindLogout(dataStatus);
 
@@ -59,6 +61,7 @@ function renderSubmissions(submissions, persistCache = true) {
   const visibleSubmissions = pageType === "reviewed"
     ? getApprovedSubmissions(submissions)
     : submissions;
+  allSubmissions = submissions;
   currentSubmissions = visibleSubmissions;
   if (persistCache) {
     EventApp.cacheSubmissions(submissions);
@@ -98,6 +101,22 @@ function showReviewErrorToast(message) {
 function activateReviewedTab(tab) {
   const isReturnTab = tab === returnTab;
   if (!tab || (isReturnTab && tab.disabled)) return;
+
+  if (isReturnTab) {
+    const cachedResponse = EventApp.cachedRequest("/api/submissions");
+    const cachedSubmissions = cachedResponse?.submissions.map((submission) => {
+      const pendingUpdate = pendingReturnUpdates.get(submission.id);
+      return pendingUpdate ? { ...submission, ...pendingUpdate } : submission;
+    });
+    const approved = cachedSubmissions
+      ? getApprovedSubmissions(cachedSubmissions)
+      : getCachedApprovedSubmissions();
+    if (approved) {
+      currentSubmissions = approved;
+      updateReturnOptions(approved);
+      if (returnTab.disabled) return;
+    }
+  }
 
   approvedTab.classList.toggle("is-active", !isReturnTab);
   approvedTab.setAttribute("aria-selected", String(!isReturnTab));
@@ -309,35 +328,64 @@ if (returnForm) {
       return;
     }
 
-    const submitButton = returnForm.querySelector('button[type="submit"]');
     const comment = new FormData(returnForm).get("comment");
-    submitButton.disabled = true;
-    returnStatus.textContent = "";
-    dataStatus.textContent = "";
-    let response;
-    try {
-      response = await EventApp.request(`/api/submissions/${submission.id}/return`, {
-        method: "POST",
-        body: JSON.stringify({ comment })
-      });
-    } catch (error) {
-      returnStatus.textContent = error.message;
-      submitButton.disabled = false;
+    if (typeof comment !== "string" || !comment.trim()) {
+      returnStatus.textContent = "Add a comment explaining what needs correction.";
       return;
     }
-
+    const savedComment = comment.trim();
+    const previousSubmission = allSubmissions.find((item) => item.id === submission.id) ||
+      submission;
+    const optimisticSubmissions = allSubmissions.map((item) =>
+      item.id === submission.id
+        ? { ...item, status: "Declined", comment: savedComment }
+        : item
+    );
+    submissionsVersion += 1;
+    pendingReturnUpdates.set(submission.id, {
+      status: "Declined",
+      comment: savedComment
+    });
+    returnStatus.textContent = "";
     returnForm.reset();
+    renderSubmissions(optimisticSubmissions);
+    const returnMessage =
+      `${submission.name} was returned to ${submission.department} for correction.`;
+    returnStatus.textContent = returnMessage;
+    dataStatus.textContent = returnMessage;
+
     try {
-      await loadSubmissions();
-      const returnMessage = `${submission.name} was returned to ${submission.department} for correction.`;
-      dataStatus.textContent = response.notification_warning
-        ? `${returnMessage} ${response.notification_warning}`
-        : returnMessage;
+      const response = await EventApp.request(`/api/submissions/${submission.id}/return`, {
+        method: "POST",
+        body: JSON.stringify({ comment: savedComment })
+      });
+      if (response.submission) {
+        const reconciledSubmissions = allSubmissions.map((item) =>
+          item.id === submission.id
+            ? {
+                ...item,
+                status: response.submission.status,
+                comment: response.submission.comment
+              }
+            : item
+        );
+        renderSubmissions(reconciledSubmissions);
+      }
+      if (response.notification_warning) {
+        dataStatus.textContent = `${returnMessage} ${response.notification_warning}`;
+      }
     } catch (error) {
-      dataStatus.textContent =
-        `${submission.name} was returned, but the list could not refresh: ${error.message}`;
-    } finally {
-      submitButton.disabled = returnTab.disabled;
+      pendingReturnUpdates.delete(submission.id);
+      const restoredSubmissions = allSubmissions.map((item) =>
+        item.id === submission.id ? previousSubmission : item
+      );
+      renderSubmissions(restoredSubmissions, error.status !== 401);
+      activateReviewedTab(returnTab);
+      returnProgramSelect.value = String(submission.id);
+      returnForm.querySelector('textarea[name="comment"]').value = comment;
+      returnStatus.textContent = "";
+      dataStatus.textContent = "";
+      showReviewErrorToast(error.message);
     }
   });
 }
@@ -361,17 +409,19 @@ async function loadSubmissions() {
   const requestVersion = submissionsVersion;
   const result = await EventApp.request("/api/submissions");
   if (requestVersion !== submissionsVersion) {
-    renderSubmissions(currentSubmissions);
+    renderSubmissions(allSubmissions);
     return;
   }
   const submissions = result.submissions.map((submission) => {
-    const pendingUpdate = pendingReviewUpdates.get(submission.id);
+    const pendingUpdate = pendingReviewUpdates.get(submission.id) ||
+      pendingReturnUpdates.get(submission.id);
     if (
       pendingUpdate &&
       submission.status === pendingUpdate.status &&
       submission.comment === pendingUpdate.comment
     ) {
       pendingReviewUpdates.delete(submission.id);
+      pendingReturnUpdates.delete(submission.id);
       return submission;
     }
     return pendingUpdate ? { ...submission, ...pendingUpdate } : submission;
@@ -416,6 +466,7 @@ const cachedSubmissionsResponse = cachedUser?.role === "admin"
   : null;
 if (cachedSubmissionsResponse) {
   const cachedSubmissions = cachedSubmissionsResponse.submissions;
+  allSubmissions = cachedSubmissions;
   lastSubmissionsSnapshot = JSON.stringify(cachedSubmissions);
   currentSubmissions = pageType === "reviewed"
     ? getApprovedSubmissions(cachedSubmissions)
@@ -441,6 +492,7 @@ if (cachedSubmissionsResponse) {
 } else if (pageType === "reviewed" && cachedUser?.role === "admin") {
   const cachedApproved = getCachedApprovedSubmissions();
   if (cachedApproved) {
+    allSubmissions = cachedApproved;
     currentSubmissions = cachedApproved;
     updateReturnOptions(cachedApproved);
     renderList(

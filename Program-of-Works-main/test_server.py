@@ -789,13 +789,17 @@ class ApplicationAPITests(unittest.TestCase):
             )
         submission = self.create_submission(self.mho, "Returned submission")
         with patch("server.send_submission_decision_email") as send_email:
+            notification_sent = threading.Event()
+            send_email.side_effect = lambda *args: notification_sent.set()
             self.request(
                 self.admin,
                 f"/api/submissions/{submission['id']}/review",
                 "POST",
                 {"status": "Approved", "comment": ""},
             )
+            self.assertTrue(notification_sent.wait(2))
             send_email.reset_mock()
+            notification_sent.clear()
             status, result = self.request(
                 self.admin,
                 f"/api/submissions/{submission['id']}/return",
@@ -804,6 +808,11 @@ class ApplicationAPITests(unittest.TestCase):
             )
         self.assertEqual(status, 200)
         self.assertEqual(result["submission"]["status"], "Declined")
+        self.assertEqual(
+            result["submission"]["comment"], "Please update the delivery schedule."
+        )
+        self.assertNotIn("notification_warning", result)
+        self.assertTrue(notification_sent.wait(2))
         with server.database() as connection:
             row = connection.execute(
                 "SELECT updated_at FROM submissions WHERE id = ?",
@@ -970,6 +979,63 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["submission"]["status"], "Pending")
         self.assertEqual(result["submission"]["name"], "Corrected event")
+
+    def test_admin_return_response_does_not_wait_for_correction_email(self):
+        submission = self.create_submission(self.mho, "Slow correction email")
+        with server.database() as connection:
+            connection.execute(
+                "UPDATE submissions SET status = 'Approved' WHERE id = ?",
+                (submission["id"],),
+            )
+            connection.execute(
+                "UPDATE users SET email = ? WHERE username = ?",
+                ("mho@example.com", "mho-user"),
+            )
+
+        notification_started = threading.Event()
+        finish_notification = threading.Event()
+        request_finished = threading.Event()
+        request_result = []
+
+        def block_email(*args):
+            notification_started.set()
+            finish_notification.wait(timeout=2)
+
+        def submit_return():
+            try:
+                request_result.append(
+                    self.request(
+                        self.admin,
+                        f"/api/submissions/{submission['id']}/return",
+                        "POST",
+                        {"comment": "Please update the schedule."},
+                    )
+                )
+            except Exception as error:
+                request_result.append(error)
+            finally:
+                request_finished.set()
+
+        with patch("server.send_submission_decision_email", side_effect=block_email):
+            request_thread = threading.Thread(target=submit_return, daemon=True)
+            request_thread.start()
+            try:
+                self.assertTrue(
+                    request_finished.wait(timeout=1),
+                    "The return response waited for the correction email.",
+                )
+                self.assertTrue(notification_started.wait(timeout=1))
+            finally:
+                finish_notification.set()
+                request_thread.join(timeout=1)
+
+        self.assertFalse(request_thread.is_alive())
+        if isinstance(request_result[0], Exception):
+            raise request_result[0]
+        status, result = request_result[0]
+        self.assertEqual(status, 200)
+        self.assertEqual(result["submission"]["status"], "Declined")
+        self.assertEqual(result["submission"]["comment"], "Please update the schedule.")
 
     def test_corrected_submission_notifies_configured_admin(self):
         server.set_admin_email("admin@example.com")
