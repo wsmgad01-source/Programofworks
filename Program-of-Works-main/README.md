@@ -90,6 +90,8 @@ the signed-in user's access. Static HTTP requests are limited to the website's
 public pages and assets; backend source, configuration, and database files are
 not served as website files. The service-role key is used by the Python backend
 only. Keep the bucket private and do not expose this key to the frontend.
+Versioned static assets are cached immutably for one year; update their `?v=`
+query whenever the asset contents change. HTML pages revalidate on navigation.
 
 For local development, `server.py` loads the ignored `.env` file at startup;
 the operating-system environment takes precedence over values in that file.
@@ -130,7 +132,17 @@ notification warning; review the application logs and mail configuration.
 Configure `EVENT_APP_SMTP_HOST`,
 `EVENT_APP_SMTP_FROM`, and, when required by the provider,
 `EVENT_APP_SMTP_USERNAME` and `EVENT_APP_SMTP_PASSWORD`. The SMTP connection uses
-STARTTLS on port 587 by default; override it with `EVENT_APP_SMTP_PORT` if needed.
+STARTTLS on port 587 by default. Port 465 uses implicit SSL automatically; set
+`EVENT_APP_SMTP_SECURITY` to `starttls`, `ssl`, or `none` to override the
+connection mode explicitly; `EVENT_APP_SMTP_USE_SSL=true` is also accepted for
+implicit SSL compatibility. Override the port with `EVENT_APP_SMTP_PORT` if needed.
+For Gmail on Render, set `EVENT_APP_SMTP_HOST=smtp.gmail.com`,
+`EVENT_APP_SMTP_PORT=587`, `EVENT_APP_SMTP_SECURITY=starttls`, and set both
+`EVENT_APP_SMTP_FROM` and `EVENT_APP_SMTP_USERNAME` to the Gmail address.
+Set `EVENT_APP_SMTP_PASSWORD` to a Google App Password created for that account
+(requires 2-Step Verification), not the account's normal password. Add these in
+the Render service's Environment settings and redeploy. Keep the App Password
+private and never commit it.
 Set `EVENT_APP_PUBLIC_URL` to the public HTTPS site URL so password-reset links
 point to the deployed website. If confirmation delivery fails, the account is
 still saved and the signup page reports that the email could not be sent.

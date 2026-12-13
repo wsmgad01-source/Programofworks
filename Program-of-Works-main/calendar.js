@@ -115,7 +115,7 @@ document.querySelector("#next-month").addEventListener("click", () => {
 });
 
 async function loadCalendar() {
-  if (calendarRequestInProgress) return;
+  if (calendarRequestInProgress || document.visibilityState === "hidden") return;
   calendarRequestInProgress = true;
   try {
     const result = await EventApp.request("/api/calendar");
@@ -143,4 +143,7 @@ async function loadCalendar() {
 }
 
 loadCalendar();
-window.setInterval(loadCalendar, 5000);
+window.setInterval(loadCalendar, 15000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") loadCalendar();
+});

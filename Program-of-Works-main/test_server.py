@@ -180,7 +180,14 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(status, 200)
 
     def test_static_routes_only_serve_public_website_assets(self):
-        for path in ("/", "/index.html", "/home.js", "/review.css", "/montalban-seal.png"):
+        for path in (
+            "/",
+            "/index.html",
+            "/home.js",
+            "/review.css",
+            "/montalban-seal.png",
+            "/montalban-seal.webp?v=performance-v1",
+        ):
             with self.subTest(path=path):
                 with urllib.request.urlopen(self.base_url + path) as response:
                     self.assertEqual(response.status, 200)
@@ -192,6 +199,14 @@ class ApplicationAPITests(unittest.TestCase):
                         "frame-ancestors 'none'",
                         response.headers["Content-Security-Policy"],
                     )
+                    expected_cache = (
+                        "public, max-age=31536000, immutable"
+                        if "?v=" in path
+                        else "no-cache"
+                    )
+                    self.assertEqual(response.headers["Cache-Control"], expected_cache)
+                    if path.endswith(".webp?v=performance-v1"):
+                        self.assertEqual(response.headers["Content-Type"], "image/webp")
 
         for path in (
             "/server.py",
@@ -473,6 +488,50 @@ class ApplicationAPITests(unittest.TestCase):
             "outreach-plan.pdf",
         ):
             self.assertIn(expected, content)
+
+    def test_smtp_port_465_uses_implicit_ssl_by_default(self):
+        message = server.EmailMessage()
+        with patch.dict(
+            server.os.environ,
+            {"EVENT_APP_SMTP_SECURITY": ""},
+        ), patch("server.smtplib.SMTP_SSL") as smtp_ssl:
+            server.send_smtp_message(
+                message,
+                ("smtp.example.com", 465, "", ""),
+            )
+
+        smtp_ssl.assert_called_once_with(
+            "smtp.example.com", 465, timeout=10
+        )
+
+    def test_smtp_none_security_skips_tls_and_authentication(self):
+        message = server.EmailMessage()
+        with patch.dict(
+            server.os.environ,
+            {"EVENT_APP_SMTP_SECURITY": "none"},
+        ), patch("server.smtplib.SMTP") as smtp:
+            server.send_smtp_message(
+                message,
+                ("localhost", 25, "", ""),
+            )
+
+        smtp_connection = smtp.return_value.__enter__.return_value
+        smtp_connection.starttls.assert_not_called()
+        smtp_connection.login.assert_not_called()
+        smtp_connection.send_message.assert_called_once_with(message)
+
+    def test_smtp_rejects_invalid_security_setting(self):
+        with patch.dict(
+            server.os.environ,
+            {"EVENT_APP_SMTP_SECURITY": "invalid"},
+        ):
+            with self.assertRaises(server.APIError) as raised:
+                server.send_smtp_message(
+                    server.EmailMessage(),
+                    ("smtp.example.com", 587, "", ""),
+                )
+
+        self.assertIn("invalid", str(raised.exception))
 
     def test_new_submission_email_failure_is_reported_after_submission_is_saved(self):
         server.set_admin_email("admin@example.com")
@@ -834,6 +893,32 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["submission"]["status"], "Pending")
         self.assertEqual(result["submission"]["name"], "Corrected event")
+
+    def test_corrected_submission_notifies_configured_admin(self):
+        server.set_admin_email("admin@example.com")
+        submission = self.create_submission(self.mho, "Needs correction")
+        self.request(
+            self.admin,
+            f"/api/submissions/{submission['id']}/review",
+            "POST",
+            {"status": "Declined", "comment": "Please revise."},
+        )
+
+        with patch("server.send_new_submission_admin_email") as send_email:
+            status, result = self.request(
+                self.mho,
+                f"/api/submissions/{submission['id']}/correction",
+                "POST",
+                {"type": "Program", "name": "Revised event", "date": "2026-12-11"},
+            )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result["submission"]["status"], "Pending")
+        send_email.assert_called_once()
+        recipient, corrected, _ = send_email.call_args.args
+        self.assertEqual(recipient, "admin@example.com")
+        self.assertEqual(corrected["name"], "Revised event")
+        self.assertEqual(corrected["status"], "Pending")
 
     def test_department_can_immediately_remove_declined_attachment(self):
         content = b"%PDF-1.7\nold plan"
@@ -1738,6 +1823,37 @@ class ApplicationAPITests(unittest.TestCase):
             )
         self.assertEqual(status, 503)
         self.assertIn("not configured", result["error"])
+
+    def test_password_reset_unknown_email_does_not_check_smtp_configuration(self):
+        with patch.dict(
+            server.os.environ,
+            {
+                "EVENT_APP_SMTP_HOST": "",
+                "EVENT_APP_SMTP_FROM": "",
+                "EVENT_APP_SMTP_USERNAME": "",
+                "EVENT_APP_SMTP_PASSWORD": "",
+            },
+        ):
+            status, result = self.request(
+                self.client(),
+                "/api/password-reset/request",
+                "POST",
+                {"email": "unknown@example.com"},
+            )
+        self.assertEqual(status, 200)
+        self.assertIn("associated with an account", result["message"])
+
+    def test_password_reset_public_url_rejects_query_and_fragments(self):
+        smtp_settings = ("smtp.example.com", 587, "", "", "noreply@example.com")
+        with patch.dict(
+            server.os.environ,
+            {"EVENT_APP_PUBLIC_URL": "https://example.com/reset?preview=true"},
+        ), patch(
+            "server.smtp_mail_settings", return_value=smtp_settings
+        ):
+            with self.assertRaises(server.APIError) as raised:
+                server.password_reset_mail_settings()
+        self.assertIn("public URL", str(raised.exception))
 
 
 if __name__ == "__main__":

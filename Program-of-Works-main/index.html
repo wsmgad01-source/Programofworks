@@ -5,8 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d3327">
   <title>Sign in | Program of Works</title>
-  <link rel="preload" as="image" href="sign-in-background.png?v=blue-sky-background">
+  <link rel="preload" as="image" type="image/webp" href="sign-in-background.webp?v=performance-v1">
   <style>
+    @view-transition {
+      navigation: auto;
+    }
+
+    ::view-transition-old(root) {
+      animation: dashboard-navigation-out 120ms ease-in both;
+    }
+
+    ::view-transition-new(root) {
+      animation: dashboard-navigation-in 180ms ease-out both;
+    }
+
+    @keyframes dashboard-navigation-out {
+      to { opacity: 0; }
+    }
+
+    @keyframes dashboard-navigation-in {
+      from { opacity: 0; transform: translateY(5px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation: none;
+      }
+    }
+
     :root {
       color-scheme: light;
       font-family: "Segoe UI", Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -42,7 +69,7 @@
         linear-gradient(90deg, rgba(23, 46, 102, .10), transparent 28%, transparent 72%, rgba(74, 38, 130, .10)),
         linear-gradient(180deg, rgba(255,255,255,.08), transparent 35%, rgba(60,35,150,.10)),
         radial-gradient(circle at var(--light-x, 50%) var(--light-y, 45%), rgba(255,255,255,.2), transparent 38%),
-        url("sign-in-background.png?v=blue-sky-background");
+        url("sign-in-background.webp?v=performance-v1");
       background-position: center;
       background-size: cover;
       background-repeat: no-repeat;
@@ -453,6 +480,13 @@
       text-align: center;
     }
     .status.error { color: #a13f3f; }
+    .status.warning {
+      border: 1px solid #efdfaf;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #fff8e6;
+      color: #78520c;
+    }
     .dashboard-header {
       display: flex;
       align-items: center;
@@ -668,7 +702,7 @@
       background-image:
         linear-gradient(135deg, rgba(13, 51, 39, .66), rgba(13, 51, 39, .22)),
         radial-gradient(circle at var(--light-x, 50%) var(--light-y, 45%), rgba(255,255,255,.2), transparent 38%),
-        url("sign-in-background.png?v=blue-sky-background");
+        url("sign-in-background.webp?v=performance-v1");
     }
     .portal-shell:not(.dashboard-mode) .card {
       width: min(100%, 500px);
@@ -847,8 +881,8 @@
   <main class="card">
     <div class="brand-logos">
       <span class="dashboard-logo-group">
-        <img class="brand-logo" src="montalban-seal.png?v=updated-montalban-logos" alt="Bayan ng Montalban seal">
-        <img class="brand-logo" src="montalban-gender-development.png?v=updated-montalban-logos" alt="Montalban Gender and Development logo">
+        <img class="brand-logo" src="montalban-seal.webp?v=performance-v1" width="112" height="112" decoding="async" alt="Bayan ng Montalban seal">
+        <img class="brand-logo" src="montalban-gender-development.webp?v=performance-v1" width="112" height="112" decoding="async" alt="Montalban Gender and Development logo">
       </span>
       <span class="dashboard-brand-copy"><strong>Program of Works</strong></span>
     </div>
@@ -988,7 +1022,7 @@
   </main>
   </div>
   <script src="api.js?v=attachments-no-count-limit" defer></script>
-  <script src="home.js?v=admin-submission-alert" defer></script>
+  <script src="home.js?v=signup-email-warning" defer></script>
   <script>
     const signInScene = document.getElementById("portal-shell");
     const hasReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

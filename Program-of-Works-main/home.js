@@ -167,6 +167,7 @@ document.querySelector("#create-form").addEventListener("submit", async (event) 
   createStatus.classList.remove("error");
   signInStatus.textContent = "";
   signInStatus.classList.remove("error");
+  signInStatus.classList.remove("warning");
   submitButton.disabled = true;
   try {
     const result = await EventApp.request("/api/signup", {
@@ -180,10 +181,11 @@ document.querySelector("#create-form").addEventListener("submit", async (event) 
     });
     document.querySelector("#username").value = values.get("username");
     form.reset();
-    signInStatus.textContent = result.notification_sent
-      ? result.message
-      : `${result.message} ${result.notification_warning}`;
-    signInStatus.classList.toggle("error", !result.notification_sent);
+    const notificationFailed = result.notification_sent === false;
+    signInStatus.textContent = notificationFailed
+      ? `Your account was created successfully. You can sign in now. ${result.notification_warning}`
+      : result.message;
+    signInStatus.classList.toggle("warning", notificationFailed);
     showView("sign-in-view");
     document.querySelector("#password").focus();
   } catch (error) {
@@ -359,7 +361,7 @@ if (resetHash) {
   resetToken = resetHash[1];
   history.replaceState(null, "", location.pathname + location.search);
   showView("reset-view");
-} else if (location.hash === "#dashboard") {
+} else {
   EventApp.session()
     .then((user) => {
       if (user) showDashboard(user);
@@ -369,6 +371,4 @@ if (resetHash) {
       signInStatus.textContent = `Unable to check your sign-in: ${error.message}`;
       showView("sign-in-view");
     });
-} else {
-  showView("sign-in-view");
 }

@@ -50,7 +50,7 @@ class SupabaseSchemaTests(unittest.TestCase):
 
         class RecordingConnection:
             def execute(self, statement, parameters=()):
-                executed_statements.append(statement)
+                executed_statements.append((statement, parameters))
 
         @contextmanager
         def fake_database():
@@ -69,7 +69,10 @@ class SupabaseSchemaTests(unittest.TestCase):
                 self.assertTrue(attachment_path.is_dir())
 
         schema_statements = server.load_postgres_schema_statements()
-        self.assertEqual(executed_statements, schema_statements)
+        self.assertEqual(
+            executed_statements,
+            [(statement, ()) for statement in schema_statements],
+        )
 
     def test_supabase_sql_defines_all_application_tables_and_relations(self):
         schema = "\n".join(server.load_postgres_schema_statements())
@@ -252,7 +255,7 @@ class SupabaseSmokeCheckTests(unittest.TestCase):
 
         class RecordingConnection:
             def execute(self, statement, parameters=()):
-                executed_statements.append(statement)
+                executed_statements.append((statement, parameters))
 
         @contextmanager
         def fake_database():
@@ -268,7 +271,10 @@ class SupabaseSmokeCheckTests(unittest.TestCase):
         initialize_database.assert_called_once_with()
         self.assertEqual(len(executed_statements), len(verify_supabase.TABLE_COLUMNS))
         for table, columns in verify_supabase.TABLE_COLUMNS.items():
-            self.assertIn(f"SELECT {columns} FROM {table} LIMIT 0", executed_statements)
+            self.assertIn(
+                (f"SELECT {columns} FROM {table} LIMIT 0", ()),
+                executed_statements,
+            )
 
     def test_storage_check_uploads_downloads_and_removes_temporary_object(self):
         requests = []
@@ -316,7 +322,10 @@ class SupabaseSmokeCheckTests(unittest.TestCase):
             def read(self):
                 return b""
 
+        requests = []
+
         def storage_request(method, object_name, **kwargs):
+            requests.append((method, object_name, kwargs))
             if method == "GET":
                 raise OSError("Storage download failed")
             return FakeConnection(), FakeResponse()
@@ -331,6 +340,8 @@ class SupabaseSmokeCheckTests(unittest.TestCase):
                 verify_supabase.verify_storage()
 
         self.assertEqual(len(deleted_objects), 1)
+        self.assertEqual(requests[1][0], "GET")
+        self.assertTrue(requests[1][1].startswith("health-checks/"))
 
 
 if __name__ == "__main__":

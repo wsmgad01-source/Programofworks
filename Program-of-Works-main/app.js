@@ -9,6 +9,8 @@ const returnStatus = document.querySelector("#return-status");
 const approvedTab = document.querySelector("#approved-tab");
 const returnTab = document.querySelector("#return-tab");
 let currentSubmissions = [];
+let lastSubmissionsSnapshot = null;
+let refreshInProgress = false;
 
 EventApp.bindLogout(dataStatus);
 
@@ -259,14 +261,18 @@ function renderList(list, entries, allowReview, emptyMessage) {
 async function loadSubmissions() {
   const result = await EventApp.request("/api/submissions");
   const submissions = result.submissions;
-  currentSubmissions = submissions;
+  const snapshot = JSON.stringify(submissions);
+  const approved = pageType === "reviewed"
+    ? getApprovedSubmissions(submissions)
+    : submissions;
+  currentSubmissions = approved;
+  if (snapshot === lastSubmissionsSnapshot) return;
+  lastSubmissionsSnapshot = snapshot;
   if (pageType === "review") {
     const pending = submissions.filter((submission) => submission.status === "Pending");
     document.querySelector("#pending-count").textContent = `${pending.length} pending`;
     renderList(reviewList, pending, true, "No pending programs or events from any department.");
   } else {
-    const approved = getApprovedSubmissions(submissions);
-    currentSubmissions = approved;
     updateReturnOptions(approved);
     renderList(
       approvedList,
@@ -279,6 +285,8 @@ async function loadSubmissions() {
 
 async function refreshSubmissions() {
   if (
+    refreshInProgress ||
+    document.visibilityState === "hidden" ||
     pageType === "review" &&
     (
       reviewList.querySelector(".approve-button.is-selected, .decline-button.is-selected") ||
@@ -290,6 +298,7 @@ async function refreshSubmissions() {
     )
   ) return;
 
+  refreshInProgress = true;
   try {
     await loadSubmissions();
     if (dataStatus.textContent.startsWith("Could not load submissions:")) {
@@ -297,6 +306,8 @@ async function refreshSubmissions() {
     }
   } catch (error) {
     dataStatus.textContent = `Could not load submissions: ${error.message}`;
+  } finally {
+    refreshInProgress = false;
   }
 }
 
@@ -305,9 +316,13 @@ EventApp.requireRole("admin")
     if (!user) return;
     refreshSubmissions();
     if (pageType === "review" || pageType === "reviewed") {
-      window.setInterval(refreshSubmissions, 5000);
+      window.setInterval(refreshSubmissions, 15000);
     }
   })
   .catch((error) => {
     dataStatus.textContent = `Could not load submissions: ${error.message}`;
   });
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshSubmissions();
+});

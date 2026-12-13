@@ -38,7 +38,10 @@ PUBLIC_STATIC_FILES = frozenset(
         "home.js",
         "index.html",
         "montalban-gender-development.png",
+        "montalban-gender-development.webp",
         "montalban-seal.png",
+        "montalban-seal.webp",
+        "sign-in-background.webp",
         "portal.js",
         "review.css",
         "review.html",
@@ -835,6 +838,17 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             "form-action 'self'",
         )
 
+    def end_headers(self):
+        path, query = self.path.split("?", 1) if "?" in self.path else (self.path, "")
+        if self.is_public_static_file(path):
+            if re.search(r"(?:^|&)v=[^&]+", query):
+                self.send_header(
+                    "Cache-Control", "public, max-age=31536000, immutable"
+                )
+            else:
+                self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, format_string, *args):
         sys.stderr.write(
             "%s - %s\n"
@@ -1443,7 +1457,6 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
 
     def handle_password_reset_request(self, payload):
         email = validate_email(payload.get("email"))
-        password_reset_mail_settings()
         now = int(time.time())
         reset_requests = []
         with database() as connection:
@@ -1494,6 +1507,8 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                     (account["username"], account["email"], token, token_hash)
                 )
 
+        if reset_requests:
+            password_reset_mail_settings()
         for username, account_email, token, token_hash in reset_requests:
             try:
                 send_password_reset_email(account_email, token, username)
@@ -2016,6 +2031,12 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                     "The correction was saved, but removed attachment files could "
                     "not be deleted from storage. Contact the system administrator."
                 )
+        notification_warning = self.notify_admin_new_submission(row, attachment_rows)
+        if notification_warning:
+            if response.get("notification_warning"):
+                response["notification_warning"] += f" {notification_warning}"
+            else:
+                response["notification_warning"] = notification_warning
         self.send_json(200, response)
 
 
@@ -2217,17 +2238,46 @@ def password_reset_mail_settings():
     ).rstrip("/")
     host, port, username, password, sender = smtp_mail_settings("Password-reset")
     parsed_url = urlsplit(public_url)
-    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+    if (
+        parsed_url.scheme not in {"http", "https"}
+        or not parsed_url.netloc
+        or parsed_url.username is not None
+        or parsed_url.password is not None
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
         raise APIError(503, "The password-reset public URL is invalid.")
     return host, port, username, password, sender, public_url
 
 
 def send_smtp_message(message, connection_settings):
     host, port, username, password = connection_settings
-    with smtplib.SMTP(host, port, timeout=10) as smtp:
+    security = os.environ.get("EVENT_APP_SMTP_SECURITY", "").strip().lower()
+    use_ssl = os.environ.get("EVENT_APP_SMTP_USE_SSL", "").strip().lower()
+    if not security:
+        if use_ssl in {"1", "true", "yes", "on"}:
+            security = "ssl"
+        elif use_ssl in {"0", "false", "no", "off"}:
+            security = "none" if port == 25 else "starttls"
+        else:
+            security = "ssl" if port == 465 else "starttls"
+
+    if security not in {"starttls", "tls", "ssl", "smtps", "implicit", "none", "plain"}:
+        raise APIError(
+            503,
+            "SMTP security settings are invalid. Use starttls, ssl, or none.",
+        )
+
+    smtp_class = (
+        smtplib.SMTP_SSL
+        if security in {"ssl", "smtps", "implicit"}
+        else smtplib.SMTP
+    )
+    with smtp_class(host, port, timeout=10) as smtp:
         smtp.ehlo()
-        smtp.starttls(context=ssl.create_default_context())
-        smtp.ehlo()
+        if security in {"starttls", "tls"}:
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.ehlo()
         if username:
             smtp.login(username, password)
         smtp.send_message(message)

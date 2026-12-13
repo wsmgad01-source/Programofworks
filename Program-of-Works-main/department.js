@@ -3,6 +3,8 @@ const approvedList = document.querySelector("#approved-list");
 const declinedList = document.querySelector("#declined-list");
 const departmentStatus = document.querySelector("#department-status");
 let editFieldId = 0;
+let departmentRequestInProgress = false;
+let lastDepartmentSnapshot = null;
 
 EventApp.bindLogout(departmentStatus);
 
@@ -329,16 +331,32 @@ function renderDepartmentList(list, submissions, emptyMessage) {
 }
 
 async function loadDepartmentSubmissions() {
-  const result = await EventApp.request("/api/submissions");
-  const pending = result.submissions.filter((submission) => submission.status === "Pending");
-  const approved = result.submissions.filter((submission) => submission.status === "Approved");
-  const declined = result.submissions.filter((submission) => submission.status === "Declined");
-  renderDepartmentList(pendingList, pending, "No pending submissions.");
-  renderDepartmentList(approvedList, approved, "No approved submissions.");
-  renderDepartmentList(declinedList, declined, "No declined submissions.");
-  document.querySelector("#pending-tab-count").textContent = String(pending.length);
-  document.querySelector("#approved-tab-count").textContent = String(approved.length);
-  document.querySelector("#declined-tab-count").textContent = String(declined.length);
+  if (
+    departmentRequestInProgress ||
+    document.visibilityState === "hidden" ||
+    document.querySelector(".entry-edit-form")
+  ) return;
+  departmentRequestInProgress = true;
+  try {
+    const result = await EventApp.request("/api/submissions");
+    departmentStatus.textContent = "";
+    const snapshot = JSON.stringify(result.submissions);
+    if (snapshot === lastDepartmentSnapshot) return;
+    lastDepartmentSnapshot = snapshot;
+    const pending = result.submissions.filter((submission) => submission.status === "Pending");
+    const approved = result.submissions.filter((submission) => submission.status === "Approved");
+    const declined = result.submissions.filter((submission) => submission.status === "Declined");
+    renderDepartmentList(pendingList, pending, "No pending submissions.");
+    renderDepartmentList(approvedList, approved, "No approved submissions.");
+    renderDepartmentList(declinedList, declined, "No declined submissions.");
+    document.querySelector("#pending-tab-count").textContent = String(pending.length);
+    document.querySelector("#approved-tab-count").textContent = String(approved.length);
+    document.querySelector("#declined-tab-count").textContent = String(declined.length);
+  } catch (error) {
+    departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
+  } finally {
+    departmentRequestInProgress = false;
+  }
 }
 
 EventApp.requireRole("department")
@@ -346,11 +364,12 @@ EventApp.requireRole("department")
     if (!user) return;
     document.querySelector("#current-department").textContent = user.department;
     loadDepartmentSubmissions();
-    window.setInterval(() => {
-      if (document.querySelector(".entry-edit-form")) return;
-      loadDepartmentSubmissions();
-    }, 5000);
+    window.setInterval(loadDepartmentSubmissions, 15000);
   })
   .catch((error) => {
     departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
   });
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") loadDepartmentSubmissions();
+});
