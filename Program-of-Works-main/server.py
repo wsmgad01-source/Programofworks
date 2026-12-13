@@ -820,21 +820,29 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
 
     def send_response(self, code, message=None):
         super().send_response(code, message)
+        is_attachment = re.fullmatch(
+            r"/api/attachments/[0-9]+", urlsplit(self.path).path
+        ) is not None
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "X-Frame-Options", "SAMEORIGIN" if is_attachment else "DENY"
+        )
         self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
         self.send_header(
             "Permissions-Policy",
             "camera=(), microphone=(), geolocation=(), payment=()",
         )
+        frame_ancestors = "'self'" if is_attachment else "'none'"
+        object_sources = "'self' blob: data:" if is_attachment else "'none'"
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; "
-            "object-src 'none'; "
-            "frame-ancestors 'none'; "
+            "frame-src 'self' blob: data:; "
+            f"object-src {object_sources}; "
+            f"frame-ancestors {frame_ancestors}; "
             "base-uri 'self'; "
             "form-action 'self'",
         )

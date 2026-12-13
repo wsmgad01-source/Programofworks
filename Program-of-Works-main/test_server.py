@@ -1286,6 +1286,37 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(response.read(), content)
         self.assertIn("attachment;", response.headers["Content-Disposition"])
 
+    def test_pdf_attachment_preview_allows_same_origin_framing(self):
+        content = b"%PDF-1.7\npreview document"
+        status, body, _ = self.multipart_request(
+            self.mho,
+            "/api/submissions",
+            {
+                "type": "Program",
+                "name": "PDF preview test",
+                "date": "2026-12-10",
+            },
+            [("doc.pdf", content)],
+        )
+        self.assertEqual(status, 201)
+        attachment = json.loads(body)["submission"]["attachments"][0]
+
+        response = self.admin.open(self.base_url + attachment["url"])
+        self.assertEqual(response.read(), content)
+        self.assertEqual(response.headers["Content-Type"], "application/pdf")
+        self.assertIn("inline;", response.headers["Content-Disposition"])
+        self.assertEqual(response.headers["X-Frame-Options"], "SAMEORIGIN")
+        content_security_policy = response.headers["Content-Security-Policy"]
+        self.assertIn("frame-src 'self' blob: data:", content_security_policy)
+        self.assertIn("object-src 'self' blob: data:", content_security_policy)
+        self.assertIn("frame-ancestors 'self'", content_security_policy)
+
+        response = self.admin.open(
+            self.base_url + attachment["url"] + "?download=1"
+        )
+        self.assertEqual(response.read(), content)
+        self.assertIn("attachment;", response.headers["Content-Disposition"])
+
     def test_all_listed_departments_can_submit_attachments(self):
         departments = [
             "MSWDO",
