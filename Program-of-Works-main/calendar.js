@@ -15,6 +15,16 @@ function dateKey(date) {
   return `${year}-${month}-${day}`;
 }
 
+function validCalendarSubmissions(submissions) {
+  return submissions.filter((submission) =>
+    submission &&
+    typeof submission.date === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(submission.date) &&
+    typeof submission.name === "string" &&
+    typeof submission.department === "string"
+  );
+}
+
 function createCalendarEvent(submission, compact) {
   const item = document.createElement(compact ? "div" : "li");
   item.className = compact ? "calendar-event" : "calendar-agenda-item";
@@ -106,6 +116,12 @@ function renderCalendar() {
   });
 }
 
+const cachedCalendar = EventApp.cachedRequest("/api/calendar");
+if (cachedCalendar) {
+  submissions = validCalendarSubmissions(cachedCalendar.submissions);
+  hasLoadedCalendar = true;
+}
+
 document.querySelector("#previous-month").addEventListener("click", () => {
   visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1);
   renderCalendar();
@@ -126,13 +142,7 @@ async function loadCalendar() {
     if (!Array.isArray(result.submissions)) {
       throw new Error("The server returned an invalid calendar.");
     }
-    const updatedSubmissions = result.submissions.filter((submission) =>
-      submission &&
-      typeof submission.date === "string" &&
-      /^\d{4}-\d{2}-\d{2}$/.test(submission.date) &&
-      typeof submission.name === "string" &&
-      typeof submission.department === "string"
-    );
+    const updatedSubmissions = validCalendarSubmissions(result.submissions);
     const changed = !hasLoadedCalendar ||
       JSON.stringify(updatedSubmissions) !== JSON.stringify(submissions);
     submissions = updatedSubmissions;

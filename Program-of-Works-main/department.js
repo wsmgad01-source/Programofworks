@@ -339,19 +339,10 @@ async function loadDepartmentSubmissions() {
   departmentRequestInProgress = true;
   try {
     const result = await EventApp.request("/api/submissions");
-    departmentStatus.textContent = "";
-    const snapshot = JSON.stringify(result.submissions);
-    if (snapshot === lastDepartmentSnapshot) return;
-    lastDepartmentSnapshot = snapshot;
-    const pending = result.submissions.filter((submission) => submission.status === "Pending");
-    const approved = result.submissions.filter((submission) => submission.status === "Approved");
-    const declined = result.submissions.filter((submission) => submission.status === "Declined");
-    renderDepartmentList(pendingList, pending, "No pending submissions.");
-    renderDepartmentList(approvedList, approved, "No approved submissions.");
-    renderDepartmentList(declinedList, declined, "No declined submissions.");
-    document.querySelector("#pending-tab-count").textContent = String(pending.length);
-    document.querySelector("#approved-tab-count").textContent = String(approved.length);
-    document.querySelector("#declined-tab-count").textContent = String(declined.length);
+    if (!Array.isArray(result.submissions)) {
+      throw new Error("The server returned invalid department submissions.");
+    }
+    renderDepartmentSubmissions(result.submissions);
   } catch (error) {
     departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
     [pendingList, approvedList, declinedList].forEach((list) => {
@@ -365,9 +356,36 @@ async function loadDepartmentSubmissions() {
   }
 }
 
+function renderDepartmentSubmissions(submissions) {
+  departmentStatus.textContent = "";
+  const snapshot = JSON.stringify(submissions);
+  if (snapshot === lastDepartmentSnapshot) return;
+  lastDepartmentSnapshot = snapshot;
+  const pending = submissions.filter((submission) => submission.status === "Pending");
+  const approved = submissions.filter((submission) => submission.status === "Approved");
+  const declined = submissions.filter((submission) => submission.status === "Declined");
+  renderDepartmentList(pendingList, pending, "No pending submissions.");
+  renderDepartmentList(approvedList, approved, "No approved submissions.");
+  renderDepartmentList(declinedList, declined, "No declined submissions.");
+  document.querySelector("#pending-tab-count").textContent = String(pending.length);
+  document.querySelector("#approved-tab-count").textContent = String(approved.length);
+  document.querySelector("#declined-tab-count").textContent = String(declined.length);
+}
+
 const cachedUser = EventApp.cachedSessionUser();
 if (cachedUser?.role === "department") {
   document.querySelector("#current-department").textContent = cachedUser.department;
+  const cachedSubmissions = EventApp.cachedRequest("/api/submissions");
+  if (cachedSubmissions) renderDepartmentSubmissions(cachedSubmissions.submissions);
+}
+
+if (lastDepartmentSnapshot === null && cachedUser?.role !== "admin") {
+  document.querySelector("#pending-tab-count").textContent = "...";
+  document.querySelector("#approved-tab-count").textContent = "...";
+  document.querySelector("#declined-tab-count").textContent = "...";
+  renderDepartmentList(pendingList, [], "Loading submissions...");
+  renderDepartmentList(approvedList, [], "Loading submissions...");
+  renderDepartmentList(declinedList, [], "Loading submissions...");
 }
 
 if (cachedUser?.role !== "admin") loadDepartmentSubmissions();

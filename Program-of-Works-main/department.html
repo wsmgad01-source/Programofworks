@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#0d3327">
   <title>Program of Works</title>
   <link rel="stylesheet" href="review.css?v=performance-v1">
-  <script src="api.js?v=session-cache-v1" defer></script>
-  <script src="department.js?v=fast-navigation-v1" defer></script>
+  <script src="api.js?v=page-data-cache-v1" defer></script>
+  <script src="department.js?v=page-data-cache-v1" defer></script>
 </head>
 <body data-page="department">
   <header class="site-header">
@@ -56,25 +56,25 @@
     <section class="site-content" aria-label="Department programs and events">
       <div class="department-status-tabs" role="tablist" aria-label="Submission status">
         <button class="status-heading-button" type="button" role="tab" id="approved-tab" data-status-section="approved-list" aria-controls="approved-list" aria-selected="false" tabindex="-1">
-          Approved <span class="status-tab-count" id="approved-tab-count">0</span>
+          Approved           <span class="status-tab-count" id="approved-tab-count"></span>
         </button>
         <button class="status-heading-button is-active" type="button" role="tab" id="pending-tab" data-status-section="pending-list" aria-controls="pending-list" aria-selected="true" tabindex="0">
-          Pending <span class="status-tab-count" id="pending-tab-count">0</span>
+          Pending           <span class="status-tab-count" id="pending-tab-count"></span>
         </button>
         <button class="status-heading-button" type="button" role="tab" id="declined-tab" data-status-section="declined-list" aria-controls="declined-list" aria-selected="false" tabindex="-1">
-          Declined <span class="status-tab-count" id="declined-tab-count">0</span>
+          Declined           <span class="status-tab-count" id="declined-tab-count"></span>
         </button>
       </div>
       <div class="department-status-grid">
         <section class="status-section" role="tabpanel" aria-labelledby="pending-tab">
-          <ul class="entry-list" id="pending-list"><li class="entry-department">Loading submissions...</li></ul>
+          <ul class="entry-list" id="pending-list"></ul>
         </section>
         <section class="status-section" role="tabpanel" aria-labelledby="approved-tab" hidden>
-          <ul class="entry-list" id="approved-list"><li class="entry-department">Loading submissions...</li></ul>
+          <ul class="entry-list" id="approved-list"></ul>
         </section>
         <section class="status-section" role="tabpanel" aria-labelledby="declined-tab" hidden>
           <p class="status-guidance">Declined submissions include feedback from the admin. Correct and resubmit them for review.</p>
-          <ul class="entry-list" id="declined-list"><li class="entry-department">Loading submissions...</li></ul>
+          <ul class="entry-list" id="declined-list"></ul>
         </section>
       </div>
       <p class="status" id="department-status" role="status" aria-live="polite"></p>

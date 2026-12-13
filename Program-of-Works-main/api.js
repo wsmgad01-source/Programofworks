@@ -1,5 +1,11 @@
 (function () {
   const SESSION_USER_CACHE_KEY = "portal-session-user";
+  const API_RESPONSE_CACHE_KEYS = {
+    "/api/submissions": "portal-api-cache:submissions",
+    "/api/calendar": "portal-api-cache:calendar",
+    "/api/admin/departments": "portal-api-cache:admin-departments",
+    approvedSubmissions: "portal-approved-submissions-v1"
+  };
 
   class ApiError extends Error {
     constructor(message, status) {
@@ -25,6 +31,13 @@
 
   function clearCachedSessionUser() {
     localStorage.removeItem(SESSION_USER_CACHE_KEY);
+    clearCachedApiResponses();
+  }
+
+  function clearCachedApiResponses() {
+    Object.values(API_RESPONSE_CACHE_KEYS).forEach((key) => {
+      sessionStorage.removeItem(key);
+    });
   }
 
   function cacheSessionUser(user) {
@@ -50,6 +63,36 @@
     return null;
   }
 
+  function cachedRequest(path) {
+    const key = API_RESPONSE_CACHE_KEYS[path];
+    if (!key) return null;
+    const serialized = sessionStorage.getItem(key);
+    if (!serialized) return null;
+
+    try {
+      const result = JSON.parse(serialized);
+      if (
+        path === "/api/admin/departments" &&
+        result &&
+        Array.isArray(result.departments)
+      ) return result;
+      if (
+        ["/api/submissions", "/api/calendar"].includes(path) &&
+        result &&
+        Array.isArray(result.submissions)
+      ) return result;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+
+    sessionStorage.removeItem(key);
+    return null;
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === SESSION_USER_CACHE_KEY) clearCachedApiResponses();
+  });
+
   async function request(path, options) {
     const settings = options || {};
     const headers = new Headers(settings.headers || {});
@@ -72,9 +115,21 @@
     }
 
     if (!response.ok) {
+      if (response.status === 401) clearCachedSessionUser();
       throw new ApiError(payload.error || `Request failed (${response.status}).`, response.status);
     }
-    if (path === "/api/login") cacheSessionUser(payload.user);
+    const method = (settings.method || "GET").toUpperCase();
+    if (method === "GET" && API_RESPONSE_CACHE_KEYS[path]) {
+      try {
+        sessionStorage.setItem(API_RESPONSE_CACHE_KEYS[path], JSON.stringify(payload));
+      } catch (error) {
+        console.warn(`Could not cache ${path}: ${error.message}`);
+      }
+    }
+    if (path === "/api/login") {
+      clearCachedApiResponses();
+      cacheSessionUser(payload.user);
+    }
     if (path === "/api/logout" || path === "/api/password-reset/confirm") {
       clearCachedSessionUser();
     }
@@ -307,6 +362,7 @@
 
   window.EventApp = {
     request,
+    cachedRequest,
     session,
     cachedSessionUser,
     requireRole,

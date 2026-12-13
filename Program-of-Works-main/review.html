@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#0d3327">
   <title>Admin Review Queue</title>
   <link rel="stylesheet" href="review.css?v=performance-v1">
-  <script src="api.js?v=session-cache-v1" defer></script>
-  <script src="app.js?v=fast-navigation-v1" defer></script>
+  <script src="api.js?v=page-data-cache-v1" defer></script>
+  <script src="app.js?v=page-data-cache-v1" defer></script>
 </head>
 <body data-page="review">
   <header class="site-header">
@@ -50,7 +50,7 @@
       </div>
       <div class="pending-summary">
         <span>Awaiting review</span>
-        <strong class="status-badge" id="pending-count">Loading...</strong>
+        <strong class="status-badge" id="pending-count"></strong>
       </div>
     </section>
     <section class="site-content" aria-label="Pending program submissions">
@@ -58,7 +58,7 @@
         <h2>Pending submissions</h2>
         <p>Approve a submission or return it to its department with correction instructions.</p>
       </div>
-      <div class="entries"><ul class="entry-list" id="review-list"><li class="entry-department">Loading submissions...</li></ul></div>
+      <div class="entries"><ul class="entry-list" id="review-list"></ul></div>
       <p class="status" id="data-status" role="status" aria-live="polite"></p>
     </section>
   </main>

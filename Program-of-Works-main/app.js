@@ -351,9 +351,39 @@ async function refreshSubmissions() {
 }
 
 const cachedUser = EventApp.cachedSessionUser();
-if (pageType === "reviewed" && cachedUser?.role === "admin") {
+const cachedSubmissionsResponse = cachedUser?.role === "admin"
+  ? EventApp.cachedRequest("/api/submissions")
+  : null;
+let hasCachedSubmissions = false;
+if (cachedSubmissionsResponse) {
+  hasCachedSubmissions = true;
+  const cachedSubmissions = cachedSubmissionsResponse.submissions;
+  lastSubmissionsSnapshot = JSON.stringify(cachedSubmissions);
+  currentSubmissions = pageType === "reviewed"
+    ? getApprovedSubmissions(cachedSubmissions)
+    : cachedSubmissions;
+  if (pageType === "review") {
+    const pending = cachedSubmissions.filter((submission) => submission.status === "Pending");
+    document.querySelector("#pending-count").textContent = `${pending.length} pending`;
+    renderList(
+      reviewList,
+      pending,
+      true,
+      "No pending programs or events from any department."
+    );
+  } else {
+    updateReturnOptions(currentSubmissions);
+    renderList(
+      approvedList,
+      currentSubmissions,
+      false,
+      "No approved programs or events yet."
+    );
+  }
+} else if (pageType === "reviewed" && cachedUser?.role === "admin") {
   const cachedApproved = getCachedApprovedSubmissions();
   if (cachedApproved) {
+    hasCachedSubmissions = true;
     currentSubmissions = cachedApproved;
     updateReturnOptions(cachedApproved);
     renderList(
@@ -362,6 +392,16 @@ if (pageType === "reviewed" && cachedUser?.role === "admin") {
       false,
       "No approved programs or events yet."
     );
+  }
+}
+if (!hasCachedSubmissions && cachedUser?.role === "admin") {
+  if (pageType === "review") {
+    document.querySelector("#pending-count").textContent = "...";
+    renderList(reviewList, [], true, "Loading submissions...");
+  } else {
+    document.querySelector("#approved-count").textContent = "...";
+    document.querySelector("#return-count").textContent = "...";
+    renderList(approvedList, [], false, "Loading submissions...");
   }
 }
 const startedInitialRefresh = cachedUser?.role !== "department";

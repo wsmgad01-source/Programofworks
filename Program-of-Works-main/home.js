@@ -109,23 +109,32 @@ function showDashboard(user) {
   if (isAdmin) loadAdminDepartments();
 }
 
-async function loadAdminDepartments() {
+function renderAdminDepartments(departments) {
   const departmentSelect = document.querySelector("#admin-program-department");
+  departmentSelect.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Select a department";
+  placeholder.disabled = true;
+  placeholder.selected = true;
+  departmentSelect.append(placeholder);
+  departments.forEach((department) => {
+    const option = document.createElement("option");
+    option.value = department;
+    option.textContent = department;
+    departmentSelect.append(option);
+  });
+}
+
+async function loadAdminDepartments() {
+  const cachedDepartments = EventApp.cachedRequest("/api/admin/departments");
+  if (cachedDepartments) renderAdminDepartments(cachedDepartments.departments);
   try {
     const result = await EventApp.request("/api/admin/departments");
-    departmentSelect.replaceChildren();
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "Select a department";
-    placeholder.disabled = true;
-    placeholder.selected = true;
-    departmentSelect.append(placeholder);
-    result.departments.forEach((department) => {
-      const option = document.createElement("option");
-      option.value = department;
-      option.textContent = department;
-      departmentSelect.append(option);
-    });
+    if (!Array.isArray(result.departments)) {
+      throw new Error("The server returned invalid departments.");
+    }
+    renderAdminDepartments(result.departments);
   } catch (error) {
     adminProgramStatus.textContent = `Could not load departments: ${error.message}`;
     adminProgramStatus.classList.add("error");

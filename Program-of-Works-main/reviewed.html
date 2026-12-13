@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#0d3327">
   <title>Program of Works</title>
   <link rel="stylesheet" href="review.css?v=performance-v1">
-  <script src="api.js?v=async-image-decode-v1" defer></script>
-  <script src="app.js?v=approved-cache-v1" defer></script>
+  <script src="api.js?v=page-data-cache-v1" defer></script>
+  <script src="app.js?v=page-data-cache-v1" defer></script>
 </head>
 <body data-page="reviewed">
   <header class="site-header">
@@ -55,16 +55,16 @@
       </div>
       <div class="reviewed-tabs" role="tablist" aria-label="Program of Works actions">
         <button class="reviewed-tab is-active" id="approved-tab" type="button" role="tab" aria-selected="true" aria-controls="approved-section" tabindex="0">
-          Approved of Works <span class="reviewed-tab-count" id="approved-count">...</span>
+          Approved of Works <span class="reviewed-tab-count" id="approved-count"></span>
         </button>
         <button class="reviewed-tab" id="return-tab" type="button" role="tab" aria-selected="false" aria-controls="return-panel" tabindex="-1" disabled>
-          Return an Approved Works <span class="reviewed-tab-count" id="return-count">...</span>
+          Return an Approved Works <span class="reviewed-tab-count" id="return-count"></span>
         </button>
       </div>
       <div class="reviewed-categories">
         <section class="site-content status-section" id="approved-section" role="tabpanel" aria-labelledby="approved-tab">
           <h3 id="approved-heading">Approved of Works</h3>
-          <ul class="entry-list" id="approved-list"><li class="entry-department">Loading submissions...</li></ul>
+          <ul class="entry-list" id="approved-list"></ul>
         </section>
         <section class="site-content return-panel" id="return-panel" role="tabpanel" aria-labelledby="return-tab" hidden>
           <h3 id="return-heading">Return an Approved Works</h3>
