@@ -2,6 +2,7 @@ const pendingList = document.querySelector("#pending-list");
 const approvedList = document.querySelector("#approved-list");
 const declinedList = document.querySelector("#declined-list");
 const departmentStatus = document.querySelector("#department-status");
+const DEPARTMENT_STATUS_CACHE_KEY = "portal-department-status-v1";
 let editFieldId = 0;
 let departmentRequestInProgress = false;
 let lastDepartmentSnapshot = null;
@@ -10,6 +11,54 @@ let optimisticCorrections = new Map();
 let departmentSubmissions = [];
 
 EventApp.bindLogout(departmentStatus);
+
+function getDepartmentStatusLists(submissions) {
+  return {
+    approved: submissions.filter((submission) => submission.status === "Approved"),
+    pending: submissions.filter((submission) => submission.status === "Pending"),
+    declined: submissions.filter((submission) => submission.status === "Declined")
+  };
+}
+
+function cacheDepartmentStatusViews(submissions) {
+  const lists = getDepartmentStatusLists(submissions);
+  const counts = {
+    approved: lists.approved.length,
+    pending: lists.pending.length,
+    declined: lists.declined.length
+  };
+  try {
+    sessionStorage.setItem(
+      DEPARTMENT_STATUS_CACHE_KEY,
+      JSON.stringify({ submissions, lists, counts })
+    );
+  } catch (error) {
+    console.warn(`Could not cache department status tabs: ${error.message}`);
+  }
+}
+
+function cachedDepartmentSubmissions() {
+  const serialized = sessionStorage.getItem(DEPARTMENT_STATUS_CACHE_KEY);
+  if (!serialized) return null;
+  try {
+    const cached = JSON.parse(serialized);
+    const statuses = ["approved", "pending", "declined"];
+    if (
+      cached &&
+      Array.isArray(cached.submissions) &&
+      cached.lists &&
+      cached.counts &&
+      statuses.every((status) =>
+        Array.isArray(cached.lists[status]) &&
+        cached.counts[status] === cached.lists[status].length
+      )
+    ) return cached.submissions;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  sessionStorage.removeItem(DEPARTMENT_STATUS_CACHE_KEY);
+  return null;
+}
 
 document.querySelectorAll(".department-status-tabs .status-heading-button").forEach((button) => {
   button.addEventListener("keydown", (event) => {
@@ -385,10 +434,17 @@ async function loadDepartmentSubmissions() {
     if (!Array.isArray(result.submissions)) {
       throw new Error("The server returned invalid department submissions.");
     }
-    if (mutationVersion !== departmentMutationVersion) return;
+    if (mutationVersion !== departmentMutationVersion) {
+      EventApp.cacheSubmissions(departmentSubmissions);
+      cacheDepartmentStatusViews(departmentSubmissions);
+      return;
+    }
     renderDepartmentSubmissions(result.submissions);
   } catch (error) {
-    departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
+    if (lastDepartmentSnapshot === null) {
+      departmentStatus.textContent =
+        `Could not load department submissions: ${error.message}`;
+    }
   } finally {
     departmentRequestInProgress = false;
   }
@@ -404,9 +460,8 @@ function renderDepartmentSubmissions(submissions) {
   lastDepartmentSnapshot = snapshot;
   departmentSubmissions = visibleSubmissions;
   EventApp.cacheSubmissions(visibleSubmissions);
-  const pending = visibleSubmissions.filter((submission) => submission.status === "Pending");
-  const approved = visibleSubmissions.filter((submission) => submission.status === "Approved");
-  const declined = visibleSubmissions.filter((submission) => submission.status === "Declined");
+  cacheDepartmentStatusViews(visibleSubmissions);
+  const { pending, approved, declined } = getDepartmentStatusLists(visibleSubmissions);
   renderDepartmentList(pendingList, pending, "No pending submissions.");
   renderDepartmentList(approvedList, approved, "No approved submissions.");
   renderDepartmentList(declinedList, declined, "No declined submissions.");
@@ -419,7 +474,12 @@ const cachedUser = EventApp.cachedSessionUser();
 if (cachedUser?.role === "department") {
   document.querySelector("#current-department").textContent = cachedUser.department;
   const cachedSubmissions = EventApp.cachedRequest("/api/submissions");
-  if (cachedSubmissions) renderDepartmentSubmissions(cachedSubmissions.submissions);
+  if (cachedSubmissions) {
+    renderDepartmentSubmissions(cachedSubmissions.submissions);
+  } else {
+    const cachedStatuses = cachedDepartmentSubmissions();
+    if (cachedStatuses) renderDepartmentSubmissions(cachedStatuses);
+  }
 }
 
 if (cachedUser?.role !== "admin") loadDepartmentSubmissions();
