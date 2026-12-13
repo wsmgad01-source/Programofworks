@@ -5,7 +5,8 @@
     "/api/calendar": "portal-api-cache:calendar",
     "/api/admin/departments": "portal-api-cache:admin-departments",
     approvedSubmissions: "portal-approved-submissions-v1",
-    departmentStatus: "portal-department-status-v1"
+    departmentStatus: "portal-department-status-v1",
+    pendingSubmissions: "portal-admin-pending-submissions-v1"
   };
   const inFlightGetRequests = new Map();
 
