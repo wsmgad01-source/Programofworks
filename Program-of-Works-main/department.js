@@ -345,12 +345,6 @@ async function loadDepartmentSubmissions() {
     renderDepartmentSubmissions(result.submissions);
   } catch (error) {
     departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
-    [pendingList, approvedList, declinedList].forEach((list) => {
-      const placeholder = list.querySelector(".entry-department");
-      if (placeholder?.textContent === "Loading submissions...") {
-        placeholder.textContent = "Submissions could not be loaded.";
-      }
-    });
   } finally {
     departmentRequestInProgress = false;
   }
@@ -377,15 +371,6 @@ if (cachedUser?.role === "department") {
   document.querySelector("#current-department").textContent = cachedUser.department;
   const cachedSubmissions = EventApp.cachedRequest("/api/submissions");
   if (cachedSubmissions) renderDepartmentSubmissions(cachedSubmissions.submissions);
-}
-
-if (lastDepartmentSnapshot === null && cachedUser?.role !== "admin") {
-  document.querySelector("#pending-tab-count").textContent = "...";
-  document.querySelector("#approved-tab-count").textContent = "...";
-  document.querySelector("#declined-tab-count").textContent = "...";
-  renderDepartmentList(pendingList, [], "Loading submissions...");
-  renderDepartmentList(approvedList, [], "Loading submissions...");
-  renderDepartmentList(declinedList, [], "Loading submissions...");
 }
 
 if (cachedUser?.role !== "admin") loadDepartmentSubmissions();

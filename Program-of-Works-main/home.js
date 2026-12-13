@@ -73,6 +73,16 @@ function showView(viewId, animate = false) {
   }
 }
 
+function prefetchDashboardData(user) {
+  const paths = ["/api/submissions", "/api/calendar"];
+  if (user.role === "admin") paths.push("/api/admin/departments");
+  paths.forEach((path) => {
+    EventApp.prefetch(path).catch((error) => {
+      console.warn(`Could not prefetch ${path}: ${error.message}`);
+    });
+  });
+}
+
 document.querySelectorAll("[data-view]").forEach((control) => {
   control.addEventListener("click", (event) => {
     event.preventDefault();
@@ -88,6 +98,7 @@ toggleButton.addEventListener("click", () => {
 });
 
 function showDashboard(user) {
+  prefetchDashboardData(user);
   if (user.role === "admin") {
     window.location.replace("review.html");
     return;

@@ -337,13 +337,6 @@ async function refreshSubmissions() {
       dataStatus.textContent = "";
     }
   } catch (error) {
-    if (lastSubmissionsSnapshot === null) {
-      const list = pageType === "review" ? reviewList : approvedList;
-      const placeholder = list && list.querySelector(".entry-department");
-      if (placeholder?.textContent === "Loading submissions...") {
-        placeholder.textContent = "Submissions could not be loaded.";
-      }
-    }
     dataStatus.textContent = `Could not load submissions: ${error.message}`;
   } finally {
     refreshInProgress = false;
@@ -354,9 +347,7 @@ const cachedUser = EventApp.cachedSessionUser();
 const cachedSubmissionsResponse = cachedUser?.role === "admin"
   ? EventApp.cachedRequest("/api/submissions")
   : null;
-let hasCachedSubmissions = false;
 if (cachedSubmissionsResponse) {
-  hasCachedSubmissions = true;
   const cachedSubmissions = cachedSubmissionsResponse.submissions;
   lastSubmissionsSnapshot = JSON.stringify(cachedSubmissions);
   currentSubmissions = pageType === "reviewed"
@@ -383,7 +374,6 @@ if (cachedSubmissionsResponse) {
 } else if (pageType === "reviewed" && cachedUser?.role === "admin") {
   const cachedApproved = getCachedApprovedSubmissions();
   if (cachedApproved) {
-    hasCachedSubmissions = true;
     currentSubmissions = cachedApproved;
     updateReturnOptions(cachedApproved);
     renderList(
@@ -392,16 +382,6 @@ if (cachedSubmissionsResponse) {
       false,
       "No approved programs or events yet."
     );
-  }
-}
-if (!hasCachedSubmissions && cachedUser?.role === "admin") {
-  if (pageType === "review") {
-    document.querySelector("#pending-count").textContent = "...";
-    renderList(reviewList, [], true, "Loading submissions...");
-  } else {
-    document.querySelector("#approved-count").textContent = "...";
-    document.querySelector("#return-count").textContent = "...";
-    renderList(approvedList, [], false, "Loading submissions...");
   }
 }
 const startedInitialRefresh = cachedUser?.role !== "department";

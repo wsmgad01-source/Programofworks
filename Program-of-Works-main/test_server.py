@@ -435,6 +435,27 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(submission["owner_username"], "mho-user")
         self.assertEqual(attachments, [])
 
+    def test_department_submission_prefers_configured_admin_email(self):
+        server.set_admin_email("old-admin@example.com")
+        with patch.dict(
+            server.os.environ,
+            {"EVENT_APP_ADMIN_EMAIL": "ws.mgad01@gmail.com"},
+        ), patch("server.send_new_submission_admin_email") as send_email:
+            status, result = self.request(
+                self.mho,
+                "/api/submissions",
+                "POST",
+                {
+                    "type": "Program",
+                    "name": "Community health outreach",
+                    "date": "2026-12-20",
+                },
+            )
+
+        self.assertEqual(status, 201)
+        self.assertNotIn("notification_warning", result)
+        self.assertEqual(send_email.call_args.args[0], "ws.mgad01@gmail.com")
+
     def test_admin_submission_does_not_send_new_submission_alert(self):
         server.set_admin_email("admin@example.com")
         with patch("server.send_new_submission_admin_email") as send_email:
@@ -1445,6 +1466,48 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("invalid or expired", result["error"])
+
+    def test_password_reset_uses_configured_admin_email_and_render_smtp_settings(self):
+        server.set_admin_email("old-admin@example.com")
+        environment = {
+            "EVENT_APP_ADMIN_EMAIL": "ws.mgad01@gmail.com",
+            "EVENT_APP_SMTP_HOST": "smtp.example.com",
+            "EVENT_APP_SMTP_PORT": "587",
+            "EVENT_APP_SMTP_SECURITY": "starttls",
+            "EVENT_APP_SMTP_USE_SSL": "",
+            "EVENT_APP_SMTP_FROM": "noreply@example.com",
+            "EVENT_APP_SMTP_USERNAME": "smtp-user",
+            "EVENT_APP_SMTP_PASSWORD": "smtp-password",
+            "EVENT_APP_PUBLIC_URL": "https://programofworks.onrender.com",
+        }
+        client = self.client()
+        with patch.dict(server.os.environ, environment), patch(
+            "server.send_password_reset_email"
+        ) as send_reset_email:
+            status, _ = self.request(
+                client,
+                "/api/password-reset/request",
+                "POST",
+                {"email": "ws.mgad01@gmail.com"},
+            )
+
+        self.assertEqual(status, 200)
+        send_reset_email.assert_called_once()
+        self.assertEqual(send_reset_email.call_args.args[0], "ws.mgad01@gmail.com")
+        token = send_reset_email.call_args.args[1]
+
+        with patch.dict(server.os.environ, environment), patch(
+            "server.send_password_changed_confirmation_email"
+        ) as send_confirmation:
+            status, _ = self.request(
+                client,
+                "/api/password-reset/confirm",
+                "POST",
+                {"token": token, "password": "new-admin-password"},
+            )
+
+        self.assertEqual(status, 200)
+        send_confirmation.assert_called_once_with("ws.mgad01@gmail.com", "admin")
 
     def test_department_password_reset_changes_password_and_sends_confirmation(self):
         with server.database() as connection:

@@ -6,6 +6,7 @@
     "/api/admin/departments": "portal-api-cache:admin-departments",
     approvedSubmissions: "portal-approved-submissions-v1"
   };
+  const inFlightGetRequests = new Map();
 
   class ApiError extends Error {
     constructor(message, status) {
@@ -93,8 +94,25 @@
     if (event.key === SESSION_USER_CACHE_KEY) clearCachedApiResponses();
   });
 
-  async function request(path, options) {
+  function request(path, options) {
     const settings = options || {};
+    const method = (settings.method || "GET").toUpperCase();
+    const requestKey = method === "GET" && API_RESPONSE_CACHE_KEYS[path] ? path : null;
+    if (requestKey && inFlightGetRequests.has(requestKey)) {
+      return inFlightGetRequests.get(requestKey);
+    }
+
+    const pendingRequest = performRequest(path, settings);
+    if (!requestKey) return pendingRequest;
+
+    const sharedRequest = pendingRequest.finally(() => {
+      inFlightGetRequests.delete(requestKey);
+    });
+    inFlightGetRequests.set(requestKey, sharedRequest);
+    return sharedRequest;
+  }
+
+  async function performRequest(path, settings) {
     const headers = new Headers(settings.headers || {});
     if (settings.body !== undefined && !(settings.body instanceof FormData)) {
       headers.set("Content-Type", "application/json");
@@ -134,6 +152,10 @@
       clearCachedSessionUser();
     }
     return payload;
+  }
+
+  function prefetch(path) {
+    return request(path);
   }
 
   async function session() {
@@ -362,6 +384,7 @@
 
   window.EventApp = {
     request,
+    prefetch,
     cachedRequest,
     session,
     cachedSessionUser,

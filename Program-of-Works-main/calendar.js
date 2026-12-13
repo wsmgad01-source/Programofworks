@@ -103,11 +103,10 @@ function renderCalendar() {
 
   calendarAgenda.replaceChildren();
   if (monthEvents.length === 0) {
+    if (!hasLoadedCalendar) return;
     const empty = document.createElement("li");
     empty.className = "calendar-empty";
-    empty.textContent = hasLoadedCalendar
-      ? "No approved programs or events this month."
-      : "Loading approved programs...";
+    empty.textContent = "No approved programs or events this month.";
     calendarAgenda.append(empty);
     return;
   }
@@ -151,10 +150,6 @@ async function loadCalendar() {
     calendarStatus.textContent = "";
   } catch (error) {
     calendarStatus.textContent = `Could not load the calendar: ${error.message}`;
-    if (!hasLoadedCalendar) {
-      const empty = calendarAgenda.querySelector(".calendar-empty");
-      if (empty) empty.textContent = "Calendar events could not be loaded.";
-    }
   } finally {
     calendarRequestInProgress = false;
   }

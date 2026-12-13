@@ -1457,6 +1457,9 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
 
     def handle_password_reset_request(self, payload):
         email = validate_email(payload.get("email"))
+        configured_admin_email = os.environ.get("EVENT_APP_ADMIN_EMAIL", "").strip()
+        if configured_admin_email:
+            configured_admin_email = validate_email(configured_admin_email)
         now = int(time.time())
         reset_requests = []
         with database() as connection:
@@ -1470,11 +1473,34 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 ORDER BY username
                 """,
                 (email,),
-            )
-            for account in accounts:
+            ).fetchall()
+            admin = connection.execute(
+                "SELECT username, email FROM users WHERE role = 'admin'"
+            ).fetchone()
+            reset_accounts = [
+                (account["username"], account["email"]) for account in accounts
+            ]
+            if admin and configured_admin_email:
+                admin_matches = any(
+                    username == admin["username"] for username, _ in reset_accounts
+                )
+                if admin_matches:
+                    reset_accounts = [
+                        (
+                            username,
+                            configured_admin_email
+                            if username == admin["username"]
+                            else account_email,
+                        )
+                        for username, account_email in reset_accounts
+                    ]
+                elif email.casefold() == configured_admin_email.casefold():
+                    reset_accounts.append((admin["username"], configured_admin_email))
+
+            for username, account_email in reset_accounts:
                 last_request = connection.execute(
                     "SELECT requested_at FROM password_reset_throttle WHERE username = ?",
-                    (account["username"],),
+                    (username,),
                 ).fetchone()
                 if (
                     last_request
@@ -1486,14 +1512,14 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
                 connection.execute(
                     "DELETE FROM password_reset_tokens WHERE username = ?",
-                    (account["username"],),
+                    (username,),
                 )
                 connection.execute(
                     """
                     INSERT INTO password_reset_tokens (token_hash, username, expires_at)
                     VALUES (?, ?, ?)
                     """,
-                    (token_hash, account["username"], now + RESET_TOKEN_LIFETIME),
+                    (token_hash, username, now + RESET_TOKEN_LIFETIME),
                 )
                 connection.execute(
                     """
@@ -1501,11 +1527,9 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                     VALUES (?, ?)
                     ON CONFLICT(username) DO UPDATE SET requested_at = excluded.requested_at
                     """,
-                    (account["username"], now),
+                    (username, now),
                 )
-                reset_requests.append(
-                    (account["username"], account["email"], token, token_hash)
-                )
+                reset_requests.append((username, account_email, token, token_hash))
 
         if reset_requests:
             password_reset_mail_settings()
@@ -1553,7 +1577,7 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
         with database() as connection:
             row = connection.execute(
                 """
-                SELECT password_reset_tokens.username, users.email
+                SELECT password_reset_tokens.username, users.email, users.role
                 FROM password_reset_tokens
                 JOIN users ON users.username = password_reset_tokens.username
                 WHERE password_reset_tokens.token_hash = ?
@@ -1583,7 +1607,15 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             )
         response = {"message": "Password reset. You can now sign in."}
         try:
-            send_password_changed_confirmation_email(row["email"], row["username"])
+            confirmation_email = row["email"]
+            if row["role"] == "admin":
+                confirmation_email = (
+                    os.environ.get("EVENT_APP_ADMIN_EMAIL", "").strip()
+                    or confirmation_email
+                )
+            send_password_changed_confirmation_email(
+                validate_email(confirmation_email), row["username"]
+            )
         except (APIError, OSError, smtplib.SMTPException, ValueError) as error:
             self.log_error(
                 "Password-change confirmation email failed for %s: %s",
@@ -1717,14 +1749,18 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             admin = connection.execute(
                 "SELECT email FROM users WHERE role = 'admin'"
             ).fetchone()
-        if admin is None or not admin["email"]:
+        admin_email = os.environ.get("EVENT_APP_ADMIN_EMAIL", "").strip()
+        if not admin_email and admin is not None:
+            admin_email = admin["email"] or ""
+        if not admin_email:
             return (
                 "The submission was saved, but the Admin notification email "
                 "address is not configured."
             )
         try:
+            admin_email = validate_email(admin_email)
             send_new_submission_admin_email(
-                admin["email"], submission, attachments
+                admin_email, submission, attachments
             )
         except (APIError, OSError, smtplib.SMTPException, ValueError) as error:
             self.log_error(
