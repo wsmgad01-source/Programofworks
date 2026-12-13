@@ -90,6 +90,20 @@
     return null;
   }
 
+  function cacheSubmissions(submissions) {
+    if (!Array.isArray(submissions)) {
+      throw new TypeError("Submissions must be an array.");
+    }
+    try {
+      sessionStorage.setItem(
+        API_RESPONSE_CACHE_KEYS["/api/submissions"],
+        JSON.stringify({ submissions })
+      );
+    } catch (error) {
+      console.warn(`Could not cache /api/submissions: ${error.message}`);
+    }
+  }
+
   window.addEventListener("storage", (event) => {
     if (event.key === SESSION_USER_CACHE_KEY) clearCachedApiResponses();
   });
@@ -386,6 +400,7 @@
     request,
     prefetch,
     cachedRequest,
+    cacheSubmissions,
     session,
     cachedSessionUser,
     requireRole,

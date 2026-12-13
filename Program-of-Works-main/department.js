@@ -5,6 +5,9 @@ const departmentStatus = document.querySelector("#department-status");
 let editFieldId = 0;
 let departmentRequestInProgress = false;
 let lastDepartmentSnapshot = null;
+let departmentMutationVersion = 0;
+let optimisticCorrections = new Map();
+let departmentSubmissions = [];
 
 EventApp.bindLogout(departmentStatus);
 
@@ -235,6 +238,7 @@ function createEditForm(submission) {
   );
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const editingCard = form.closest(".entry");
     saveButton.disabled = true;
     departmentStatus.textContent = "";
     const values = new FormData(form);
@@ -242,19 +246,56 @@ function createEditForm(submission) {
     selectedFiles.forEach((file) => {
       values.append("attachments", file, file.name);
     });
+    const optimisticSubmission = {
+      ...submission,
+      type: values.get("type"),
+      name: String(values.get("name")).trim(),
+      date: values.get("date"),
+      status: "Pending",
+      comment: "",
+      attachments: [...(submission.attachments || [])]
+    };
+    optimisticCorrections.set(submission.id, optimisticSubmission);
+    departmentMutationVersion += 1;
+    renderDepartmentSubmissions(
+      departmentSubmissions.map((item) =>
+        item.id === submission.id ? optimisticSubmission : item
+      )
+    );
+    document.querySelector("#pending-tab").click();
     isSaving = true;
     renderSelectedFiles();
     try {
-      await EventApp.request(`/api/submissions/${submission.id}/correction`, {
+      const result = await EventApp.request(`/api/submissions/${submission.id}/correction`, {
         method: "POST",
         body: values
       });
+      if (!result.submission) {
+        throw new Error("The server returned an invalid correction response.");
+      }
       selectedFiles = [];
       renderSelectedFiles();
+      optimisticCorrections.delete(submission.id);
+      departmentMutationVersion += 1;
+      renderDepartmentSubmissions(
+        departmentSubmissions.map((item) =>
+          item.id === submission.id ? result.submission : item
+        )
+      );
       departmentStatus.textContent = "Correction saved and sent back to the admin review queue.";
-      await loadDepartmentSubmissions();
     } catch (error) {
-      departmentStatus.textContent = error.message;
+      optimisticCorrections.delete(submission.id);
+      departmentMutationVersion += 1;
+      renderDepartmentSubmissions(
+        departmentSubmissions.map((item) =>
+          item.id === submission.id ? submission : item
+        )
+      );
+      const restoredCard = Array.from(declinedList.querySelectorAll(".entry")).find(
+        (card) => card.dataset.submissionId === String(submission.id)
+      );
+      if (restoredCard && editingCard) restoredCard.replaceWith(editingCard);
+      departmentStatus.textContent = `Could not resubmit for review: ${error.message}`;
       saveButton.disabled = false;
     } finally {
       isSaving = false;
@@ -268,6 +309,7 @@ function createEditForm(submission) {
 function createSubmissionCard(submission) {
   const item = document.createElement("li");
   item.className = "entry";
+  item.dataset.submissionId = String(submission.id);
   const kind = document.createElement("span");
   kind.className = "entry-kind";
   kind.textContent = submission.type;
@@ -337,11 +379,13 @@ async function loadDepartmentSubmissions() {
     document.querySelector(".entry-edit-form")
   ) return;
   departmentRequestInProgress = true;
+  const mutationVersion = departmentMutationVersion;
   try {
     const result = await EventApp.request("/api/submissions");
     if (!Array.isArray(result.submissions)) {
       throw new Error("The server returned invalid department submissions.");
     }
+    if (mutationVersion !== departmentMutationVersion) return;
     renderDepartmentSubmissions(result.submissions);
   } catch (error) {
     departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
@@ -352,12 +396,17 @@ async function loadDepartmentSubmissions() {
 
 function renderDepartmentSubmissions(submissions) {
   departmentStatus.textContent = "";
-  const snapshot = JSON.stringify(submissions);
+  const visibleSubmissions = submissions.map((submission) =>
+    optimisticCorrections.get(submission.id) || submission
+  );
+  const snapshot = JSON.stringify(visibleSubmissions);
   if (snapshot === lastDepartmentSnapshot) return;
   lastDepartmentSnapshot = snapshot;
-  const pending = submissions.filter((submission) => submission.status === "Pending");
-  const approved = submissions.filter((submission) => submission.status === "Approved");
-  const declined = submissions.filter((submission) => submission.status === "Declined");
+  departmentSubmissions = visibleSubmissions;
+  EventApp.cacheSubmissions(visibleSubmissions);
+  const pending = visibleSubmissions.filter((submission) => submission.status === "Pending");
+  const approved = visibleSubmissions.filter((submission) => submission.status === "Approved");
+  const declined = visibleSubmissions.filter((submission) => submission.status === "Declined");
   renderDepartmentList(pendingList, pending, "No pending submissions.");
   renderDepartmentList(approvedList, approved, "No approved submissions.");
   renderDepartmentList(declinedList, declined, "No declined submissions.");

@@ -10,6 +10,7 @@ import sqlite3
 import smtplib
 import ssl
 import sys
+import threading
 import time
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timezone
@@ -1753,6 +1754,10 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
         if not admin_email and admin is not None:
             admin_email = admin["email"] or ""
         if not admin_email:
+            self.log_error(
+                "Admin notification email is not configured for submission %s",
+                submission["id"],
+            )
             return (
                 "The submission was saved, but the Admin notification email "
                 "address is not configured."
@@ -2067,12 +2072,18 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                     "The correction was saved, but removed attachment files could "
                     "not be deleted from storage. Contact the system administrator."
                 )
-        notification_warning = self.notify_admin_new_submission(row, attachment_rows)
-        if notification_warning:
-            if response.get("notification_warning"):
-                response["notification_warning"] += f" {notification_warning}"
-            else:
-                response["notification_warning"] = notification_warning
+        try:
+            threading.Thread(
+                target=self.notify_admin_new_submission,
+                args=(row, attachment_rows),
+                daemon=True,
+            ).start()
+        except RuntimeError as error:
+            self.log_error(
+                "Could not start Admin notification for submission %s: %s",
+                submission_id,
+                error,
+            )
         self.send_json(200, response)
 
 

@@ -925,18 +925,58 @@ class ApplicationAPITests(unittest.TestCase):
             {"status": "Declined", "comment": "Please revise."},
         )
 
-        with patch("server.send_new_submission_admin_email") as send_email:
-            status, result = self.request(
-                self.mho,
-                f"/api/submissions/{submission['id']}/correction",
-                "POST",
-                {"type": "Program", "name": "Revised event", "date": "2026-12-11"},
-            )
+        notification_started = threading.Event()
+        finish_notification = threading.Event()
+        request_finished = threading.Event()
+        request_result = []
+
+        def block_email(*args):
+            notification_started.set()
+            finish_notification.wait(timeout=2)
+
+        def submit_correction():
+            try:
+                request_result.append(
+                    self.request(
+                        self.mho,
+                        f"/api/submissions/{submission['id']}/correction",
+                        "POST",
+                        {
+                            "type": "Program",
+                            "name": "Revised event",
+                            "date": "2026-12-11",
+                        },
+                    )
+                )
+            except Exception as error:
+                request_result.append(error)
+            finally:
+                request_finished.set()
+
+        with patch(
+            "server.send_new_submission_admin_email", side_effect=block_email
+        ) as send_email_mock:
+            request_thread = threading.Thread(target=submit_correction, daemon=True)
+            request_thread.start()
+            try:
+                self.assertTrue(
+                    request_finished.wait(timeout=1),
+                    "The correction response waited for the admin email.",
+                )
+                self.assertTrue(notification_started.wait(timeout=1))
+            finally:
+                finish_notification.set()
+                request_thread.join(timeout=1)
+
+        self.assertFalse(request_thread.is_alive())
+        if isinstance(request_result[0], Exception):
+            raise request_result[0]
+        status, result = request_result[0]
 
         self.assertEqual(status, 200)
         self.assertEqual(result["submission"]["status"], "Pending")
-        send_email.assert_called_once()
-        recipient, corrected, _ = send_email.call_args.args
+        send_email_mock.assert_called_once()
+        recipient, corrected, _ = send_email_mock.call_args.args
         self.assertEqual(recipient, "admin@example.com")
         self.assertEqual(corrected["name"], "Revised event")
         self.assertEqual(corrected["status"], "Pending")
