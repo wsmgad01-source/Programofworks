@@ -192,9 +192,10 @@
       preview.setAttribute("aria-label", `Preview ${attachment.name}`);
       if (mimeType === "image/jpeg" || mimeType === "image/png") {
         const image = document.createElement("img");
-        image.src = url;
         image.alt = "";
         image.loading = "lazy";
+        image.decoding = "async";
+        image.src = url;
         preview.append(image);
       } else {
         const icon = document.createElement("span");
@@ -280,8 +281,9 @@
       extension === "png"
     ) {
       const image = document.createElement("img");
-      image.src = url;
       image.alt = attachment.name;
+      image.decoding = "async";
+      image.src = url;
       content.append(image);
     } else if (mimeType === "application/pdf" || extension === "pdf") {
       const frame = document.createElement("iframe");

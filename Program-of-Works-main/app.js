@@ -8,9 +8,11 @@ const returnProgramSelect = document.querySelector("#return-submission");
 const returnStatus = document.querySelector("#return-status");
 const approvedTab = document.querySelector("#approved-tab");
 const returnTab = document.querySelector("#return-tab");
+const APPROVED_SUBMISSIONS_CACHE_KEY = "portal-approved-submissions-v1";
 let currentSubmissions = [];
 let lastSubmissionsSnapshot = null;
 let refreshInProgress = false;
+let isAdminSessionVerified = false;
 
 EventApp.bindLogout(dataStatus);
 
@@ -19,8 +21,35 @@ function getApprovedSubmissions(submissions) {
   return submissions.filter((submission) =>
     submission &&
     submission.status === "Approved" &&
-    typeof submission.id === "number"
+    Number.isSafeInteger(submission.id) &&
+    typeof submission.type === "string" &&
+    typeof submission.name === "string" &&
+    typeof submission.department === "string" &&
+    typeof submission.date === "string" &&
+    (submission.attachments === undefined || Array.isArray(submission.attachments))
   );
+}
+
+function getCachedApprovedSubmissions() {
+  const serialized = sessionStorage.getItem(APPROVED_SUBMISSIONS_CACHE_KEY);
+  if (!serialized) return null;
+  try {
+    const cached = JSON.parse(serialized);
+    if (Array.isArray(cached)) return getApprovedSubmissions(cached);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  sessionStorage.removeItem(APPROVED_SUBMISSIONS_CACHE_KEY);
+  return null;
+}
+
+function cacheApprovedSubmissions(submissions) {
+  const serialized = JSON.stringify(getApprovedSubmissions(submissions));
+  try {
+    sessionStorage.setItem(APPROVED_SUBMISSIONS_CACHE_KEY, serialized);
+  } catch (error) {
+    dataStatus.textContent = `Could not cache approved submissions: ${error.message}`;
+  }
 }
 
 function activateReviewedTab(tab) {
@@ -266,6 +295,9 @@ async function loadSubmissions() {
     ? getApprovedSubmissions(submissions)
     : submissions;
   currentSubmissions = approved;
+  if (pageType === "reviewed" && isAdminSessionVerified) {
+    cacheApprovedSubmissions(approved);
+  }
   if (snapshot === lastSubmissionsSnapshot) return;
   lastSubmissionsSnapshot = snapshot;
   if (pageType === "review") {
@@ -319,12 +351,29 @@ async function refreshSubmissions() {
 }
 
 const cachedUser = EventApp.cachedSessionUser();
+if (pageType === "reviewed" && cachedUser?.role === "admin") {
+  const cachedApproved = getCachedApprovedSubmissions();
+  if (cachedApproved) {
+    currentSubmissions = cachedApproved;
+    updateReturnOptions(cachedApproved);
+    renderList(
+      approvedList,
+      cachedApproved,
+      false,
+      "No approved programs or events yet."
+    );
+  }
+}
 const startedInitialRefresh = cachedUser?.role !== "department";
 if (startedInitialRefresh) refreshSubmissions();
 
 EventApp.requireRole("admin")
   .then((user) => {
     if (!user) return;
+    isAdminSessionVerified = true;
+    if (pageType === "reviewed" && lastSubmissionsSnapshot !== null) {
+      cacheApprovedSubmissions(currentSubmissions);
+    }
     if (!startedInitialRefresh || lastSubmissionsSnapshot === null) {
       refreshSubmissions();
     }
