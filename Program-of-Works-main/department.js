@@ -359,6 +359,11 @@ async function loadDepartmentSubmissions() {
   }
 }
 
+const cachedUser = EventApp.cachedSessionUser();
+if (cachedUser?.role === "department") {
+  document.querySelector("#current-department").textContent = cachedUser.department;
+}
+
 EventApp.requireRole("department")
   .then((user) => {
     if (!user) return;

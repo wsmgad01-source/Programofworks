@@ -1,10 +1,53 @@
 (function () {
+  const SESSION_USER_CACHE_KEY = "portal-session-user";
+
   class ApiError extends Error {
     constructor(message, status) {
       super(message);
       this.name = "ApiError";
       this.status = status;
     }
+  }
+
+  function normalizeSessionUser(user) {
+    if (
+      !user ||
+      typeof user !== "object" ||
+      !["admin", "department"].includes(user.role) ||
+      (user.department !== null && typeof user.department !== "string")
+    ) return null;
+
+    return {
+      department: user.department,
+      role: user.role
+    };
+  }
+
+  function clearCachedSessionUser() {
+    localStorage.removeItem(SESSION_USER_CACHE_KEY);
+  }
+
+  function cacheSessionUser(user) {
+    const normalizedUser = normalizeSessionUser(user);
+    if (!normalizedUser) {
+      clearCachedSessionUser();
+      return;
+    }
+    localStorage.setItem(SESSION_USER_CACHE_KEY, JSON.stringify(normalizedUser));
+  }
+
+  function cachedSessionUser() {
+    const serializedUser = localStorage.getItem(SESSION_USER_CACHE_KEY);
+    if (!serializedUser) return null;
+
+    try {
+      const user = normalizeSessionUser(JSON.parse(serializedUser));
+      if (user) return user;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    clearCachedSessionUser();
+    return null;
   }
 
   async function request(path, options) {
@@ -17,7 +60,7 @@
     const response = await fetch(path, {
       ...settings,
       headers,
-      credentials: "same-origin"
+      credentials: "include"
     });
     let payload = {};
     try {
@@ -31,15 +74,23 @@
     if (!response.ok) {
       throw new ApiError(payload.error || `Request failed (${response.status}).`, response.status);
     }
+    if (path === "/api/login") cacheSessionUser(payload.user);
+    if (path === "/api/logout" || path === "/api/password-reset/confirm") {
+      clearCachedSessionUser();
+    }
     return payload;
   }
 
   async function session() {
     try {
       const result = await request("/api/session");
+      cacheSessionUser(result.user);
       return result.user;
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return null;
+      if (error instanceof ApiError && error.status === 401) {
+        clearCachedSessionUser();
+        return null;
+      }
       throw error;
     }
   }
@@ -255,6 +306,7 @@
   window.EventApp = {
     request,
     session,
+    cachedSessionUser,
     requireRole,
     showFlash,
     bindLogout,

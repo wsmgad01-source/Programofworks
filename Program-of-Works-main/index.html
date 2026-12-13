@@ -877,7 +877,7 @@
   </style>
 </head>
 <body data-page="home">
-  <div class="portal-shell" id="portal-shell">
+  <div class="portal-shell" id="portal-shell" hidden>
   <main class="card">
     <div class="brand-logos">
       <span class="dashboard-logo-group">
@@ -887,7 +887,7 @@
       <span class="dashboard-brand-copy"><strong>Program of Works</strong></span>
     </div>
 
-    <section class="view" id="sign-in-view">
+    <section class="view" id="sign-in-view" hidden>
       <span class="auth-eyebrow">Secure account access</span>
       <h1>Welcome back</h1>
       <p class="intro">Sign in to your account to continue.</p>
@@ -1021,8 +1021,8 @@
     <p class="status" id="data-status" role="status" aria-live="polite"></p>
   </main>
   </div>
-  <script src="api.js?v=attachments-no-count-limit" defer></script>
-  <script src="home.js?v=signup-email-warning" defer></script>
+  <script src="api.js?v=session-cache-v1" defer></script>
+  <script src="home.js?v=session-cache-v1" defer></script>
   <script>
     const signInScene = document.getElementById("portal-shell");
     const hasReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -368,7 +368,7 @@ if (resetHash) {
       else showView("sign-in-view");
     })
     .catch((error) => {
-      signInStatus.textContent = `Unable to check your sign-in: ${error.message}`;
-      showView("sign-in-view");
+      dataStatus.textContent = `Unable to check your sign-in: ${error.message}`;
+      portalShell.hidden = false;
     });
 }
