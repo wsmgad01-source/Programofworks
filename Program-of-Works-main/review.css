@@ -697,6 +697,22 @@ a:hover {
   white-space: pre-wrap;
 }
 
+.review-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 10;
+  max-width: min(440px, calc(100vw - 48px));
+  margin: 0;
+  border: 1px solid #e8b6b6;
+  border-radius: 10px;
+  padding: 14px 18px;
+  background: #fff3f3;
+  color: #8d2929;
+  box-shadow: 0 8px 24px rgba(32, 36, 58, 0.18);
+  font-size: 0.9rem;
+}
+
 button:focus-visible,
 a:focus-visible,
 textarea:focus-visible {

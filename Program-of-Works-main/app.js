@@ -13,6 +13,8 @@ let currentSubmissions = [];
 let lastSubmissionsSnapshot = null;
 let refreshInProgress = false;
 let isAdminSessionVerified = false;
+let submissionsVersion = 0;
+const pendingReviewUpdates = new Map();
 
 EventApp.bindLogout(dataStatus);
 
@@ -50,6 +52,47 @@ function cacheApprovedSubmissions(submissions) {
   } catch (error) {
     dataStatus.textContent = `Could not cache approved submissions: ${error.message}`;
   }
+}
+
+function renderSubmissions(submissions, persistCache = true) {
+  const snapshot = JSON.stringify(submissions);
+  const visibleSubmissions = pageType === "reviewed"
+    ? getApprovedSubmissions(submissions)
+    : submissions;
+  currentSubmissions = visibleSubmissions;
+  if (persistCache) {
+    EventApp.cacheSubmissions(submissions);
+    if (pageType === "reviewed") cacheApprovedSubmissions(visibleSubmissions);
+  }
+  if (snapshot === lastSubmissionsSnapshot) return;
+  lastSubmissionsSnapshot = snapshot;
+
+  if (pageType === "review") {
+    const pending = submissions.filter((submission) => submission.status === "Pending");
+    document.querySelector("#pending-count").textContent = `${pending.length} pending`;
+    renderList(reviewList, pending, true, "No pending programs or events from any department.");
+  } else {
+    updateReturnOptions(visibleSubmissions);
+    renderList(
+      approvedList,
+      visibleSubmissions,
+      false,
+      "No approved programs or events yet."
+    );
+  }
+}
+
+function showReviewErrorToast(message) {
+  const toast = document.querySelector("#review-toast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  window.clearTimeout(showReviewErrorToast.timeout);
+  showReviewErrorToast.timeout = window.setTimeout(() => {
+    if (toast.textContent !== message) return;
+    toast.hidden = true;
+    toast.textContent = "";
+  }, 5000);
 }
 
 function activateReviewedTab(tab) {
@@ -171,14 +214,40 @@ function createReviewControls(submission) {
       return;
     }
 
-    saveButton.disabled = true;
     message.textContent = "";
+    const previousSubmissions = EventApp.cachedRequest("/api/submissions")?.submissions ||
+      currentSubmissions;
+    const savedComment = commentInput.value.trim();
+    const optimisticSubmissions = previousSubmissions.map((item) =>
+      item.id === submission.id
+        ? { ...item, status: decision, comment: savedComment }
+        : item
+    );
+    submissionsVersion += 1;
+    pendingReviewUpdates.set(submission.id, { status: decision, comment: savedComment });
+    EventApp.cacheSubmissions(optimisticSubmissions);
+    cacheApprovedSubmissions(optimisticSubmissions);
+    renderSubmissions(optimisticSubmissions);
+
     try {
       const result = await EventApp.request(`/api/submissions/${submission.id}/review`, {
         method: "POST",
         body: JSON.stringify({ status: decision, comment: commentInput.value })
       });
-      await loadSubmissions();
+      if (result.submission) {
+        const latestSubmissions = EventApp.cachedRequest("/api/submissions")?.submissions ||
+          optimisticSubmissions;
+        const reconciledSubmissions = latestSubmissions.map((item) =>
+          item.id === submission.id
+            ? {
+                ...item,
+                status: result.submission.status,
+                comment: result.submission.comment
+              }
+            : item
+        );
+        renderSubmissions(reconciledSubmissions);
+      }
       const decisionMessage = decision === "Declined"
         ? `${submission.name} was declined and returned to ${submission.department} for correction.`
         : `${submission.name} was approved.`;
@@ -186,8 +255,9 @@ function createReviewControls(submission) {
         ? `${decisionMessage} ${result.notification_warning}`
         : decisionMessage;
     } catch (error) {
-      message.textContent = error.message;
-      saveButton.disabled = false;
+      pendingReviewUpdates.delete(submission.id);
+      renderSubmissions(previousSubmissions, error.status !== 401);
+      showReviewErrorToast(error.message);
     }
   });
 
@@ -288,30 +358,27 @@ function renderList(list, entries, allowReview, emptyMessage) {
 }
 
 async function loadSubmissions() {
+  const requestVersion = submissionsVersion;
   const result = await EventApp.request("/api/submissions");
-  const submissions = result.submissions;
-  const snapshot = JSON.stringify(submissions);
-  const approved = pageType === "reviewed"
-    ? getApprovedSubmissions(submissions)
-    : submissions;
-  currentSubmissions = approved;
-  if (pageType === "reviewed" && isAdminSessionVerified) {
-    cacheApprovedSubmissions(approved);
+  if (requestVersion !== submissionsVersion) {
+    renderSubmissions(currentSubmissions);
+    return;
   }
-  if (snapshot === lastSubmissionsSnapshot) return;
-  lastSubmissionsSnapshot = snapshot;
-  if (pageType === "review") {
-    const pending = submissions.filter((submission) => submission.status === "Pending");
-    document.querySelector("#pending-count").textContent = `${pending.length} pending`;
-    renderList(reviewList, pending, true, "No pending programs or events from any department.");
-  } else {
-    updateReturnOptions(approved);
-    renderList(
-      approvedList,
-      approved,
-      false,
-      "No approved programs or events yet."
-    );
+  const submissions = result.submissions.map((submission) => {
+    const pendingUpdate = pendingReviewUpdates.get(submission.id);
+    if (
+      pendingUpdate &&
+      submission.status === pendingUpdate.status &&
+      submission.comment === pendingUpdate.comment
+    ) {
+      pendingReviewUpdates.delete(submission.id);
+      return submission;
+    }
+    return pendingUpdate ? { ...submission, ...pendingUpdate } : submission;
+  });
+  renderSubmissions(submissions);
+  if (pageType === "reviewed" && isAdminSessionVerified) {
+    cacheApprovedSubmissions(currentSubmissions);
   }
 }
 

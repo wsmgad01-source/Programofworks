@@ -1825,9 +1825,17 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 (submission_id,),
             ).fetchone()
         response = {"submission": public_submission(row)}
-        notification_warning = self.notify_submitter(row, status, comment.strip())
-        if notification_warning:
-            response["notification_warning"] = notification_warning
+        if not row["notification_email"]:
+            response["notification_warning"] = (
+                "The decision was saved, but the submitter has no registered email "
+                "address for notifications."
+            )
+        else:
+            threading.Thread(
+                target=self.notify_submitter,
+                args=(row, status, comment.strip()),
+                daemon=True,
+            ).start()
         self.send_json(200, response)
 
     def handle_return(self, submission_id, payload):

@@ -585,13 +585,16 @@ class ApplicationAPITests(unittest.TestCase):
             )
 
         expected_email_calls = []
+        notification_sent = threading.Event()
         with patch("server.send_submission_decision_email") as send_email:
+            send_email.side_effect = lambda *args: notification_sent.set()
             for decision, comment in (
                 ("Approved", "Approved for the upcoming schedule."),
                 ("Declined", "Please update the implementation plan."),
             ):
                 name = f"Notification test {decision.lower()}"
                 submission = self.create_submission(self.mho, name)
+                notification_sent.clear()
                 status, result = self.request(
                     self.admin,
                     f"/api/submissions/{submission['id']}/review",
@@ -601,6 +604,7 @@ class ApplicationAPITests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertEqual(result["submission"]["status"], decision)
                 self.assertNotIn("notification_warning", result)
+                self.assertTrue(notification_sent.wait(2))
                 with server.database() as connection:
                     row = connection.execute(
                         "SELECT updated_at FROM submissions WHERE id = ?",
@@ -630,16 +634,22 @@ class ApplicationAPITests(unittest.TestCase):
             [call.args for call in send_email.call_args_list], expected_email_calls
         )
 
-    def test_admin_review_succeeds_and_reports_when_email_delivery_fails(self):
+    def test_admin_review_succeeds_when_email_delivery_fails(self):
         with server.database() as connection:
             connection.execute(
                 "UPDATE users SET email = ? WHERE username = ?",
                 ("mho@example.com", "mho-user"),
             )
         submission = self.create_submission(self.mho, "Email delivery failure")
+        notification_attempted = threading.Event()
+
+        def fail_notification(*args):
+            notification_attempted.set()
+            raise OSError("SMTP server unavailable")
+
         with patch(
             "server.send_submission_decision_email",
-            side_effect=OSError("SMTP server unavailable"),
+            side_effect=fail_notification,
         ) as send_email:
             status, result = self.request(
                 self.admin,
@@ -649,8 +659,8 @@ class ApplicationAPITests(unittest.TestCase):
             )
         self.assertEqual(status, 200)
         self.assertEqual(result["submission"]["status"], "Approved")
-        self.assertIn("notification_warning", result)
-        self.assertIn("could not be sent", result["notification_warning"])
+        self.assertNotIn("notification_warning", result)
+        self.assertTrue(notification_attempted.wait(2))
         status, _ = self.request(
             self.admin,
             f"/api/submissions/{submission['id']}/review",
@@ -659,6 +669,49 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(status, 409)
         send_email.assert_called_once()
+
+    def test_admin_review_response_does_not_wait_for_email_delivery(self):
+        with server.database() as connection:
+            connection.execute(
+                "UPDATE users SET email = ? WHERE username = ?",
+                ("mho@example.com", "mho-user"),
+            )
+        submission = self.create_submission(self.mho, "Slow email delivery")
+        email_started = threading.Event()
+        release_email = threading.Event()
+        response_received = threading.Event()
+        response_result = []
+
+        def delay_notification(*args):
+            email_started.set()
+            release_email.wait(2)
+
+        def submit_review():
+            response_result.append(
+                self.request(
+                    self.admin,
+                    f"/api/submissions/{submission['id']}/review",
+                    "POST",
+                    {"status": "Approved", "comment": ""},
+                )
+            )
+            response_received.set()
+
+        with patch(
+            "server.send_submission_decision_email",
+            side_effect=delay_notification,
+        ):
+            request_thread = threading.Thread(target=submit_review, daemon=True)
+            request_thread.start()
+            try:
+                self.assertTrue(email_started.wait(2))
+                self.assertTrue(response_received.wait(1))
+            finally:
+                release_email.set()
+                request_thread.join(2)
+
+        self.assertFalse(request_thread.is_alive())
+        self.assertEqual(response_result[0][0], 200)
 
     def test_admin_review_reports_missing_submitter_email(self):
         with server.database() as connection:
@@ -702,7 +755,9 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         submission = result["submission"]
+        notification_sent = threading.Event()
         with patch("server.send_submission_decision_email") as send_email:
+            send_email.side_effect = lambda *args: notification_sent.set()
             status, _ = self.request(
                 self.admin,
                 f"/api/submissions/{submission['id']}/review",
@@ -710,6 +765,7 @@ class ApplicationAPITests(unittest.TestCase):
                 {"status": "Approved", "comment": ""},
             )
         self.assertEqual(status, 200)
+        self.assertTrue(notification_sent.wait(2))
         with server.database() as connection:
             row = connection.execute(
                 "SELECT updated_at FROM submissions WHERE id = ?",
