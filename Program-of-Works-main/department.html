@@ -7,7 +7,7 @@
   <title>Program of Works</title>
   <link rel="stylesheet" href="review.css?v=performance-v1">
   <script src="api.js?v=session-cache-v1" defer></script>
-  <script src="department.js?v=session-cache-v1" defer></script>
+  <script src="department.js?v=fast-navigation-v1" defer></script>
 </head>
 <body data-page="department">
   <header class="site-header">
@@ -67,14 +67,14 @@
       </div>
       <div class="department-status-grid">
         <section class="status-section" role="tabpanel" aria-labelledby="pending-tab">
-          <ul class="entry-list" id="pending-list"></ul>
+          <ul class="entry-list" id="pending-list"><li class="entry-department">Loading submissions...</li></ul>
         </section>
         <section class="status-section" role="tabpanel" aria-labelledby="approved-tab" hidden>
-          <ul class="entry-list" id="approved-list"></ul>
+          <ul class="entry-list" id="approved-list"><li class="entry-department">Loading submissions...</li></ul>
         </section>
         <section class="status-section" role="tabpanel" aria-labelledby="declined-tab" hidden>
           <p class="status-guidance">Declined submissions include feedback from the admin. Correct and resubmit them for review.</p>
-          <ul class="entry-list" id="declined-list"></ul>
+          <ul class="entry-list" id="declined-list"><li class="entry-department">Loading submissions...</li></ul>
         </section>
       </div>
       <p class="status" id="department-status" role="status" aria-live="polite"></p>

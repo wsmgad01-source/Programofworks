@@ -305,16 +305,29 @@ async function refreshSubmissions() {
       dataStatus.textContent = "";
     }
   } catch (error) {
+    if (lastSubmissionsSnapshot === null) {
+      const list = pageType === "review" ? reviewList : approvedList;
+      const placeholder = list && list.querySelector(".entry-department");
+      if (placeholder?.textContent === "Loading submissions...") {
+        placeholder.textContent = "Submissions could not be loaded.";
+      }
+    }
     dataStatus.textContent = `Could not load submissions: ${error.message}`;
   } finally {
     refreshInProgress = false;
   }
 }
 
+const cachedUser = EventApp.cachedSessionUser();
+const startedInitialRefresh = cachedUser?.role !== "department";
+if (startedInitialRefresh) refreshSubmissions();
+
 EventApp.requireRole("admin")
   .then((user) => {
     if (!user) return;
-    refreshSubmissions();
+    if (!startedInitialRefresh || lastSubmissionsSnapshot === null) {
+      refreshSubmissions();
+    }
     if (pageType === "review" || pageType === "reviewed") {
       window.setInterval(refreshSubmissions, 15000);
     }

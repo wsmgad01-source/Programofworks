@@ -354,6 +354,12 @@ async function loadDepartmentSubmissions() {
     document.querySelector("#declined-tab-count").textContent = String(declined.length);
   } catch (error) {
     departmentStatus.textContent = `Could not load department submissions: ${error.message}`;
+    [pendingList, approvedList, declinedList].forEach((list) => {
+      const placeholder = list.querySelector(".entry-department");
+      if (placeholder?.textContent === "Loading submissions...") {
+        placeholder.textContent = "Submissions could not be loaded.";
+      }
+    });
   } finally {
     departmentRequestInProgress = false;
   }
@@ -364,11 +370,13 @@ if (cachedUser?.role === "department") {
   document.querySelector("#current-department").textContent = cachedUser.department;
 }
 
+if (cachedUser?.role !== "admin") loadDepartmentSubmissions();
+
 EventApp.requireRole("department")
   .then((user) => {
     if (!user) return;
     document.querySelector("#current-department").textContent = user.department;
-    loadDepartmentSubmissions();
+    if (lastDepartmentSnapshot === null) loadDepartmentSubmissions();
     window.setInterval(loadDepartmentSubmissions, 15000);
   })
   .catch((error) => {

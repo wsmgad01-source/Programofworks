@@ -363,11 +363,9 @@ if (resetHash) {
   showView("reset-view");
 } else {
   // The cached user is a rendering hint; the server session remains authoritative.
-  const cachedUser = location.hash === "#dashboard"
-    ? EventApp.cachedSessionUser()
-    : null;
+  const cachedUser = EventApp.cachedSessionUser();
   const displayedCachedDashboard = cachedUser?.role === "department";
-  if (displayedCachedDashboard) showDashboard(cachedUser);
+  if (cachedUser) showDashboard(cachedUser);
 
   EventApp.session()
     .then((user) => {
