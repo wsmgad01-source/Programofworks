@@ -362,13 +362,29 @@ if (resetHash) {
   history.replaceState(null, "", location.pathname + location.search);
   showView("reset-view");
 } else {
+  // The cached user is a rendering hint; the server session remains authoritative.
+  const cachedUser = location.hash === "#dashboard"
+    ? EventApp.cachedSessionUser()
+    : null;
+  const displayedCachedDashboard = cachedUser?.role === "department";
+  if (displayedCachedDashboard) showDashboard(cachedUser);
+
   EventApp.session()
     .then((user) => {
-      if (user) showDashboard(user);
-      else showView("sign-in-view");
+      if (user) {
+        if (
+          !displayedCachedDashboard ||
+          user.role !== cachedUser.role ||
+          user.department !== cachedUser.department
+        ) showDashboard(user);
+      } else showView("sign-in-view");
     })
     .catch((error) => {
-      dataStatus.textContent = `Unable to check your sign-in: ${error.message}`;
-      portalShell.hidden = false;
+      if (displayedCachedDashboard) {
+        dataStatus.textContent = `Unable to verify your sign-in: ${error.message}`;
+      } else {
+        dataStatus.textContent = `Unable to check your sign-in: ${error.message}`;
+        portalShell.hidden = false;
+      }
     });
 }
