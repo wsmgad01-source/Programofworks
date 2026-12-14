@@ -278,6 +278,20 @@
   }
 
   window.addEventListener("storage", (event) => {
+    if (event.key === "portal-session-user" && activeUser) {
+      const savedUser = EventApp.cachedSessionUser();
+      if (
+        !savedUser ||
+        savedUser.username !== activeUser.username ||
+        savedUser.role !== activeUser.role
+      ) {
+        window.location.replace("index.html");
+        return;
+      }
+      if (savedUser.department !== activeUser.department) {
+        setWorkspaceUser(savedUser);
+      }
+    }
     if (activeUser && event.key === stateKey()) renderNotifications();
   });
   document.addEventListener("visibilitychange", () => {

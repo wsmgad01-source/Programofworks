@@ -362,7 +362,9 @@ function createEditForm(submission) {
           item.id === submission.id ? result.submission : item
         )
       );
-      departmentStatus.textContent = "Correction saved and sent back to the admin review queue.";
+      departmentStatus.textContent = result.notification_warning
+        ? `Correction saved and sent back to the admin review queue. ${result.notification_warning}`
+        : "Correction saved and sent back to the admin review queue.";
     } catch (error) {
       optimisticCorrections.delete(submission.id);
       departmentMutationVersion += 1;

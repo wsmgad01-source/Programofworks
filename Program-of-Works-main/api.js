@@ -9,6 +9,7 @@
     pendingSubmissions: "portal-admin-pending-submissions-v1"
   };
   const inFlightGetRequests = new Map();
+  let sessionCacheVersion = 0;
   let submissionsCacheVersion = 0;
   const prefetchedPages = new Map();
   const PREFETCHABLE_PAGES = new Set([
@@ -49,6 +50,7 @@
   }
 
   function clearCachedApiResponses() {
+    sessionCacheVersion += 1;
     Object.values(API_RESPONSE_CACHE_KEYS).forEach((key) => {
       sessionStorage.removeItem(key);
     });
@@ -60,6 +62,13 @@
       clearCachedSessionUser();
       return;
     }
+    const previousUser = cachedSessionUser();
+    if (
+      !previousUser ||
+      previousUser.username !== normalizedUser.username ||
+      previousUser.role !== normalizedUser.role ||
+      previousUser.department !== normalizedUser.department
+    ) clearCachedApiResponses();
     localStorage.setItem(SESSION_USER_CACHE_KEY, JSON.stringify(normalizedUser));
   }
 
@@ -242,7 +251,9 @@
   function request(path, options) {
     const settings = options || {};
     const method = (settings.method || "GET").toUpperCase();
-    const requestKey = method === "GET" && API_RESPONSE_CACHE_KEYS[path] ? path : null;
+    const requestKey = method === "GET" && API_RESPONSE_CACHE_KEYS[path]
+      ? `${sessionCacheVersion}:${path}`
+      : null;
     if (requestKey && inFlightGetRequests.has(requestKey)) {
       return inFlightGetRequests.get(requestKey);
     }
@@ -257,7 +268,9 @@
     return sharedRequest;
   }
 
-  async function performRequest(path, settings) {
+  async function performRequest(path, settings, retryOnSessionChange = true) {
+    const method = (settings.method || "GET").toUpperCase();
+    const requestSessionVersion = sessionCacheVersion;
     const requestCacheVersion = path === "/api/submissions"
       ? submissionsCacheVersion
       : null;
@@ -280,12 +293,22 @@
       }
     }
 
+    if (method === "GET" && requestSessionVersion !== sessionCacheVersion) {
+      if (retryOnSessionChange) {
+        return performRequest(path, settings, false);
+      }
+      throw new ApiError("The session changed while loading. Please try again.", 409);
+    }
+
     if (!response.ok) {
       if (response.status === 401) clearCachedSessionUser();
       throw new ApiError(payload.error || `Request failed (${response.status}).`, response.status);
     }
-    const method = (settings.method || "GET").toUpperCase();
-    if (method === "GET" && API_RESPONSE_CACHE_KEYS[path]) {
+    if (
+      method === "GET" &&
+      API_RESPONSE_CACHE_KEYS[path] &&
+      requestSessionVersion === sessionCacheVersion
+    ) {
       if (path !== "/api/submissions" || requestCacheVersion === submissionsCacheVersion) {
         try {
           sessionStorage.setItem(API_RESPONSE_CACHE_KEYS[path], JSON.stringify(payload));
