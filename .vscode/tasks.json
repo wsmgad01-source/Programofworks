@@ -1,0 +1,17 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Initialize Admin and Run Program of Works",
+			"type": "shell",
+			"command": "bash",
+			"args": [
+				"-lc",
+				"printf '%s\\n' 'ws.mgad01@gmail.com' | python Program-of-Works-main/server.py create-admin && python Program-of-Works-main/server.py --host 127.0.0.1 --port 4173"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}
