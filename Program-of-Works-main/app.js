@@ -5,7 +5,6 @@ const approvedList = document.querySelector("#approved-list");
 const returnPanel = document.querySelector("#return-panel");
 const returnForm = document.querySelector("#return-form");
 const returnProgramSelect = document.querySelector("#return-submission");
-const returnStatus = document.querySelector("#return-status");
 const approvedTab = document.querySelector("#approved-tab");
 const returnTab = document.querySelector("#return-tab");
 const APPROVED_SUBMISSIONS_CACHE_KEY = "portal-approved-submissions-v1";
@@ -409,17 +408,18 @@ if (returnForm) {
     event.preventDefault();
     const submitButton = returnForm.querySelector('button[type="submit"]');
     if (submitButton.disabled) return;
+    dataStatus.textContent = "";
     const submission = currentSubmissions.find(
       (item) => item.id === Number(returnProgramSelect.value) && item.status === "Approved"
     );
     if (!submission) {
-      returnStatus.textContent = "Choose an approved program or event to return.";
+      dataStatus.textContent = "Choose an approved program or event to return.";
       return;
     }
 
     const comment = new FormData(returnForm).get("comment");
     if (typeof comment !== "string" || !comment.trim()) {
-      returnStatus.textContent = "Add a comment explaining what needs correction.";
+      dataStatus.textContent = "Add a comment explaining what needs correction.";
       return;
     }
     submitButton.disabled = true;
@@ -432,7 +432,6 @@ if (returnForm) {
       status: "Declined",
       comment: savedComment
     });
-    returnStatus.textContent = "";
     returnForm.reset();
     const optimisticSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
       item.id === submission.id
@@ -440,10 +439,6 @@ if (returnForm) {
         : item
     ));
     renderSubmissions(optimisticSubmissions);
-    const returnMessage =
-      `${submission.name} was returned to ${submission.department} for correction.`;
-    returnStatus.textContent = returnMessage;
-    dataStatus.textContent = returnMessage;
 
     try {
       const response = await EventApp.request(`/api/submissions/${submission.id}/return`, {
@@ -469,7 +464,7 @@ if (returnForm) {
       ));
       renderSubmissions(reconciledSubmissions);
       if (response.notification_warning) {
-        dataStatus.textContent = `${returnMessage} ${response.notification_warning}`;
+        dataStatus.textContent = response.notification_warning;
       }
       if (!hasFullSubmissionsCache) refreshSubmissions();
     } catch (error) {
@@ -484,7 +479,6 @@ if (returnForm) {
       returnProgramSelect.value = String(submission.id);
       returnForm.querySelector('textarea[name="comment"]').value = comment;
       submitButton.disabled = false;
-      returnStatus.textContent = "";
       dataStatus.textContent = "";
       showReviewErrorToast(error.message);
     }

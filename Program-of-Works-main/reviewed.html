@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="review.css?v=remove-notification-ui-v1">
   <script src="api.js?v=instant-cache-prefetch-v1" defer></script>
   <script src="workspace.js?v=session-sync-v1" defer></script>
-  <script src="app.js?v=instant-return-flow-v1" defer></script>
+  <script src="app.js?v=return-status-removed-v1" defer></script>
 </head>
 <body data-page="reviewed" data-required-role="admin">
   <header class="site-header">
@@ -82,7 +82,6 @@
               <textarea id="return-comment" name="comment" maxlength="2000" placeholder="Explain what needs to be corrected" required></textarea>
             </div>
             <button class="save-comment" type="submit">Return selected item to sender</button>
-            <p class="review-message" id="return-status" role="status" aria-live="polite"></p>
           </form>
         </section>
       </div>
