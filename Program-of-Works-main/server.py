@@ -45,6 +45,7 @@ PUBLIC_STATIC_FILES = frozenset(
         "sign-in-background.webp",
         "portal.js",
         "review.css",
+        "workspace.js",
         "review.html",
         "reviewed.html",
         "sign-in-background.png",
@@ -810,6 +811,7 @@ def public_submission(row, attachments=()):
         "date": row["event_date"],
         "status": row["status"],
         "comment": row["admin_comment"],
+        "updated_at": row["updated_at"],
         "attachments": [public_attachment(attachment) for attachment in attachments],
     }
 

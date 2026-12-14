@@ -4,6 +4,7 @@ EventApp.showFlash(dataStatus);
 EventApp.bindLogout(dataStatus);
 
 function showNavigation(user) {
+  EventApp.setWorkspaceUser(user);
   const isAdmin = user.role === "admin";
   document.querySelector("#admin-review-link").hidden = !isAdmin;
   document.querySelector("#reviewed-link").hidden = !isAdmin;

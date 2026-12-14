@@ -96,6 +96,14 @@ document.querySelectorAll(".department-status-tabs .status-heading-button").forE
       otherSection.classList.remove("is-selected");
     });
     if (section) section.classList.add("is-selected");
+    const status = button.id.replace("-tab", "");
+    if (status === "approved" || status === "declined") {
+      EventApp.markNotificationsRead(
+        departmentSubmissions.filter((submission) =>
+          submission.status === (status === "approved" ? "Approved" : "Declined")
+        )
+      );
+    }
   });
 });
 
@@ -359,6 +367,7 @@ function createSubmissionCard(submission) {
   const item = document.createElement("li");
   item.className = "entry";
   item.dataset.submissionId = String(submission.id);
+  item.id = `submission-${submission.id}`;
   const kind = document.createElement("span");
   kind.className = "entry-kind";
   kind.textContent = submission.type;
@@ -456,7 +465,10 @@ function renderDepartmentSubmissions(submissions) {
     optimisticCorrections.get(submission.id) || submission
   );
   const snapshot = JSON.stringify(visibleSubmissions);
-  if (snapshot === lastDepartmentSnapshot) return;
+  if (snapshot === lastDepartmentSnapshot) {
+    openSubmissionNotification();
+    return;
+  }
   lastDepartmentSnapshot = snapshot;
   departmentSubmissions = visibleSubmissions;
   EventApp.cacheSubmissions(visibleSubmissions);
@@ -468,10 +480,29 @@ function renderDepartmentSubmissions(submissions) {
   document.querySelector("#pending-tab-count").textContent = String(pending.length);
   document.querySelector("#approved-tab-count").textContent = String(approved.length);
   document.querySelector("#declined-tab-count").textContent = String(declined.length);
+  openSubmissionNotification();
+}
+
+function openSubmissionNotification() {
+  const match = window.location.hash.match(/^#submission-(\d+)$/);
+  if (!match) return;
+  const submissionId = Number(match[1]);
+  const submission = departmentSubmissions.find((item) => item.id === submissionId);
+  if (!submission) return;
+  const tabId = submission.status === "Approved"
+    ? "approved-tab"
+    : submission.status === "Declined" ? "declined-tab" : "pending-tab";
+  document.getElementById(tabId).click();
+  document.getElementById(`submission-${submissionId}`)?.scrollIntoView({
+    behavior: "smooth",
+    block: "center"
+  });
+  history.replaceState(null, "", `${location.pathname}${location.search}`);
 }
 
 const cachedUser = EventApp.cachedSessionUser();
 if (cachedUser?.role === "department") {
+  document.body.classList.add("role-verified");
   document.querySelector("#current-department").textContent = cachedUser.department;
   const cachedSubmissions = EventApp.cachedRequest("/api/submissions");
   if (cachedSubmissions) {
@@ -487,6 +518,8 @@ if (cachedUser?.role !== "admin") loadDepartmentSubmissions();
 EventApp.requireRole("department")
   .then((user) => {
     if (!user) return;
+    document.body.classList.add("role-verified");
+    EventApp.setWorkspaceUser(user);
     document.querySelector("#current-department").textContent = user.department;
     if (lastDepartmentSnapshot === null) loadDepartmentSubmissions();
     window.setInterval(loadDepartmentSubmissions, 15000);

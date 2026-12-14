@@ -23,12 +23,14 @@
       !user ||
       typeof user !== "object" ||
       !["admin", "department"].includes(user.role) ||
+      typeof user.username !== "string" ||
       (user.department !== null && typeof user.department !== "string")
     ) return null;
 
     return {
       department: user.department,
-      role: user.role
+      role: user.role,
+      username: user.username
     };
   }
 

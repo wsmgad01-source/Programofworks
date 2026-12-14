@@ -266,6 +266,22 @@ class ApplicationAPITests(unittest.TestCase):
             )
             self.assertEqual(status, 400)
 
+    def test_submission_responses_expose_update_timestamps_for_read_receipts(self):
+        submission = self.create_submission(self.mho)
+        self.assertIsInstance(submission["updated_at"], int)
+
+        status, result = self.request(
+            self.admin,
+            f"/api/submissions/{submission['id']}/review",
+            "POST",
+            {"status": "Approved", "comment": "Reviewed."},
+        )
+        self.assertEqual(status, 200)
+        self.assertIsInstance(result["submission"]["updated_at"], int)
+        self.assertGreaterEqual(
+            result["submission"]["updated_at"], submission["updated_at"]
+        )
+
     def test_database_migration_preserves_existing_submissions_and_attachments(self):
         with tempfile.TemporaryDirectory() as temp_directory:
             database_path = Path(temp_directory) / "legacy.sqlite3"

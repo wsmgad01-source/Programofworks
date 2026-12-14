@@ -90,6 +90,18 @@ function cachePendingSubmissions(submissions) {
 function renderPendingSubmissions(pending) {
   document.querySelector("#pending-count").textContent = `${pending.length} pending`;
   renderList(reviewList, pending, true, "No pending programs or events from any department.");
+  openReviewNotification();
+}
+
+function openReviewNotification() {
+  if (pageType !== "review") return;
+  const match = window.location.hash.match(/^#submission-(\d+)$/);
+  if (!match) return;
+  const submissionId = Number(match[1]);
+  const item = document.getElementById(`submission-${submissionId}`);
+  if (!item) return;
+  item.scrollIntoView({ behavior: "smooth", block: "center" });
+  history.replaceState(null, "", `${location.pathname}${location.search}`);
 }
 
 function renderSubmissions(submissions, persistCache = true) {
@@ -181,6 +193,7 @@ if (approvedTab && returnTab) {
 function createSubmissionCard(submission, allowReview) {
   const item = document.createElement("li");
   item.className = "entry";
+  item.id = `submission-${submission.id}`;
 
   const kind = document.createElement("span");
   kind.className = "entry-kind";
@@ -526,6 +539,9 @@ async function refreshSubmissions() {
 }
 
 const cachedUser = EventApp.cachedSessionUser();
+if (cachedUser?.role === "admin") {
+  document.body.classList.add("role-verified");
+}
 const cachedSubmissionsResponse = cachedUser?.role === "admin"
   ? EventApp.cachedRequest("/api/submissions")
   : null;
@@ -563,6 +579,8 @@ EventApp.requireRole("admin")
   .then((user) => {
     if (!user) return;
     isAdminSessionVerified = true;
+    document.body.classList.add("role-verified");
+    EventApp.setWorkspaceUser(user);
     if (pageType === "reviewed" && lastSubmissionsSnapshot !== null) {
       cacheApprovedSubmissions(currentSubmissions);
     }

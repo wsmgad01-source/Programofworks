@@ -98,6 +98,7 @@ toggleButton.addEventListener("click", () => {
 });
 
 function showDashboard(user) {
+  EventApp.setWorkspaceUser(user);
   prefetchDashboardData(user);
   if (user.role === "admin") {
     window.location.replace("review.html");
