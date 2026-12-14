@@ -6,6 +6,7 @@
   const MAX_VISIBLE_NOTIFICATIONS = 20;
   let activeUser = null;
   let submissions = [];
+  let identityControls = null;
   let roleBadge = null;
   let notificationSummary = null;
   let notificationCount = null;
@@ -52,9 +53,11 @@
 
   function buildNotificationControls(host) {
     if (!host) return;
+    identityControls = document.createElement("div");
+    identityControls.className = "workspace-identity-controls";
     roleBadge = document.createElement("span");
     roleBadge.className = "workspace-role-badge";
-    host.append(roleBadge);
+    identityControls.append(roleBadge);
 
     notificationDetails = document.createElement("details");
     notificationDetails.className = "workspace-notifications";
@@ -73,7 +76,8 @@
     notificationList.className = "workspace-notification-list";
     panel.append(heading, notificationList);
     notificationDetails.append(notificationSummary, panel);
-    host.append(notificationDetails);
+    identityControls.append(notificationDetails);
+    host.append(identityControls);
   }
 
   function ensureHeaderControls() {
@@ -84,18 +88,21 @@
       buildNotificationControls(footer);
       const logoutButton = footer.querySelector(".site-logout");
       if (logoutButton) {
-        footer.insertBefore(roleBadge, logoutButton);
-        footer.insertBefore(notificationDetails, logoutButton);
+        footer.insertBefore(identityControls, logoutButton);
+      }
+      if (document.body.dataset.page === "calendar") {
+        const pageLead = document.querySelector(".page-lead > div");
+        if (pageLead) pageLead.append(roleBadge);
       }
       return;
     }
     if (headerActions) buildNotificationControls(headerActions);
     if (headerActions) {
-      const logoutButton = headerActions.querySelector("#logout-button");
-      if (logoutButton) {
-        headerActions.insertBefore(roleBadge, logoutButton);
-        headerActions.insertBefore(notificationDetails, logoutButton);
-      }
+      ["#add-program-home-link", "#calendar-link"].forEach((selector) => {
+        const link = headerActions.querySelector(selector);
+        if (link) identityControls.append(link);
+      });
+      headerActions.insertBefore(identityControls, headerActions.firstElementChild);
     }
   }
 
@@ -251,9 +258,20 @@
     if (changedUser) lastNotificationSnapshot = null;
     ensureHeaderControls();
     if (!roleBadge) return;
+    const savedUser = EventApp.cachedSessionUser();
+    const savedDepartment = savedUser?.username === user.username
+      ? savedUser.department
+      : null;
+    const department = typeof user.department === "string" && user.department.trim()
+      ? user.department.trim()
+      : typeof savedDepartment === "string" && savedDepartment.trim()
+        ? savedDepartment.trim()
+        : "";
     roleBadge.textContent = user.role === "admin"
       ? "Reviewer / Admin"
-      : `Department · ${user.department}`;
+      : department
+        ? `DEPARTMENT / ${department}`
+        : "DEPARTMENT";
     notificationDetails.hidden = false;
     if (changedUser) loadCachedNotifications();
     refreshNotifications();

@@ -508,6 +508,16 @@
       font-weight: 800;
       white-space: nowrap;
     }
+    .workspace-identity-controls {
+      display: flex;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      max-width: 100%;
+      overflow: visible;
+    }
     .workspace-notifications { position: relative; }
     .workspace-notifications > summary {
       position: relative;
@@ -1038,11 +1048,11 @@
     <section class="view" id="dashboard-view" hidden>
       <div class="dashboard-header">
         <div class="header-actions">
-          <a class="secondary-button is-current" id="add-program-home-link" href="#program-form" hidden>Add a program</a>
+          <a class="secondary-button is-current" id="add-program-home-link" href="#program-form">Add a program</a>
           <a class="secondary-button" id="admin-review-link" href="review.html" hidden>Admin review</a>
           <a class="secondary-button" id="reviewed-link" href="reviewed.html" hidden>Program of Works</a>
           <a class="secondary-button" id="department-status-link" href="department.html" hidden>Program of Works</a>
-          <a class="secondary-button" id="calendar-link" href="calendar.html" hidden>Calendar</a>
+          <a class="secondary-button" id="calendar-link" href="calendar.html">Calendar</a>
           <button class="logout" id="logout-button" type="button" hidden>Log out</button>
         </div>
       </div>
@@ -1086,8 +1096,8 @@
   </main>
   </div>
   <script src="api.js?v=instant-cache-v1" defer></script>
-  <script src="workspace.js?v=instant-cache-v1" defer></script>
-  <script src="home.js?v=instant-cache-v1" defer></script>
+  <script src="workspace.js?v=department-actions-wrap-v1" defer></script>
+  <script src="home.js?v=department-actions-wrap-v1" defer></script>
   <script>
     const signInScene = document.getElementById("portal-shell");
     const hasReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

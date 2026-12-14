@@ -1428,7 +1428,8 @@ body[data-page="department"] .pending-summary .status-badge {
 
   .workspace-notifications {
     position: relative;
-    width: 100%;
+    width: auto;
+    flex: 0 0 auto;
   }
 
   .workspace-notifications > summary {
@@ -1591,6 +1592,18 @@ body[data-page="department"] .pending-summary .status-badge {
       bottom: calc(100% + 8px);
       left: auto;
     }
+  }
+
+  .workspace-identity-controls {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .workspace-notifications {
+    width: auto;
+    flex: 0 0 auto;
   }
 
   .card,
@@ -3070,4 +3083,36 @@ body[data-page="department"] .department-status-grid > .status-section.is-select
   body[data-page="department"] .department-status-grid > .status-section.is-selected {
     animation: none;
   }
+}
+
+.workspace-identity-controls {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-role-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 34px;
+  border: 1px solid #d5e5d8;
+  border-radius: 999px;
+  padding: 6px 11px;
+  background: #eff7f0;
+  color: #245f3e;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+body[data-page="calendar"] .page-lead .workspace-role-badge {
+  margin-top: 12px;
+}
+
+.workspace-notifications {
+  width: auto;
+  flex: 0 0 auto;
 }

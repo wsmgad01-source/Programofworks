@@ -110,8 +110,6 @@ function showDashboard(user) {
   document.querySelector("#admin-review-link").hidden = !isAdmin;
   document.querySelector("#reviewed-link").hidden = !isAdmin;
   document.querySelector("#department-status-link").hidden = isAdmin;
-  document.querySelector("#calendar-link").hidden = false;
-  document.querySelector("#add-program-home-link").hidden = false;
   document.querySelector("#program-form").hidden = isAdmin;
   document.querySelector("#admin-dashboard").hidden = !isAdmin;
   document.querySelector("#admin-email").value = isAdmin ? user.email || "" : "";
