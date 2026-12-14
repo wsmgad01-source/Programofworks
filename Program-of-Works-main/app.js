@@ -344,23 +344,33 @@ function createReviewControls(submission) {
 function updateReturnOptions(submissions) {
   if (!returnPanel) return;
   const approved = getApprovedSubmissions(submissions);
-  const selectedId = returnProgramSelect.value;
-  returnProgramSelect.replaceChildren();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "Select an Approved program of works";
-  placeholder.disabled = true;
-  placeholder.selected = true;
-  returnProgramSelect.append(placeholder);
-  approved.forEach((submission) => {
-    const option = document.createElement("option");
-    option.value = String(submission.id);
-    option.textContent =
-      `${submission.type} — ${submission.name} (${submission.department}, ${EventApp.formatDate(submission.date)})`;
-    returnProgramSelect.append(option);
-  });
-  if (approved.some((submission) => String(submission.id) === selectedId)) {
-    returnProgramSelect.value = selectedId;
+  const optionsSignature = JSON.stringify(approved.map((submission) => ({
+    id: submission.id,
+    type: submission.type,
+    name: submission.name,
+    department: submission.department,
+    date: submission.date
+  })));
+  if (returnProgramSelect.dataset.optionsSignature !== optionsSignature) {
+    const selectedId = returnProgramSelect.value;
+    returnProgramSelect.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Select an Approved program of works";
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    returnProgramSelect.append(placeholder);
+    approved.forEach((submission) => {
+      const option = document.createElement("option");
+      option.value = String(submission.id);
+      option.textContent =
+        `${submission.type} — ${submission.name} (${submission.department}, ${EventApp.formatDate(submission.date)})`;
+      returnProgramSelect.append(option);
+    });
+    if (approved.some((submission) => String(submission.id) === selectedId)) {
+      returnProgramSelect.value = selectedId;
+    }
+    returnProgramSelect.dataset.optionsSignature = optionsSignature;
   }
   document.querySelector("#approved-count").textContent = String(approved.length);
   document.querySelector("#return-count").textContent = String(approved.length);
@@ -454,17 +464,42 @@ if (returnForm) {
 
 function renderList(list, entries, allowReview, emptyMessage) {
   if (!list) return;
-  list.replaceChildren();
   if (entries.length === 0) {
+    const currentEmpty = list.firstElementChild;
+    if (
+      list.childElementCount === 1 &&
+      currentEmpty?.dataset.emptyMessage === emptyMessage
+    ) return;
     const empty = document.createElement("li");
     empty.className = "entry-department";
     empty.textContent = emptyMessage;
-    list.append(empty);
+    empty.dataset.emptyMessage = emptyMessage;
+    list.replaceChildren(empty);
     return;
   }
-  entries.forEach((submission) => {
-    list.append(createSubmissionCard(submission, allowReview));
+
+  const existingById = new Map(
+    Array.from(list.children)
+      .filter((item) => item.dataset.submissionId)
+      .map((item) => [item.dataset.submissionId, item])
+  );
+  const desiredItems = entries.map((submission) => {
+    const id = String(submission.id);
+    const signature = JSON.stringify(submission);
+    let item = existingById.get(id);
+    if (!item || item.dataset.renderSignature !== signature) {
+      item = createSubmissionCard(submission, allowReview);
+      item.dataset.submissionId = id;
+      item.dataset.renderSignature = signature;
+    }
+    return item;
   });
+
+  desiredItems.forEach((item, index) => {
+    const currentItem = list.children[index];
+    if (currentItem !== item) list.insertBefore(item, currentItem || null);
+  });
+  while (list.children.length > desiredItems.length) list.lastElementChild.remove();
 }
 
 async function loadSubmissions() {

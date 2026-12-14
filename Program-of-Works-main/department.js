@@ -13,11 +13,13 @@ let departmentSubmissions = [];
 EventApp.bindLogout(departmentStatus);
 
 function getDepartmentStatusLists(submissions) {
-  return {
-    approved: submissions.filter((submission) => submission.status === "Approved"),
-    pending: submissions.filter((submission) => submission.status === "Pending"),
-    declined: submissions.filter((submission) => submission.status === "Declined")
-  };
+  const lists = { approved: [], pending: [], declined: [] };
+  submissions.forEach((submission) => {
+    if (submission.status === "Approved") lists.approved.push(submission);
+    if (submission.status === "Pending") lists.pending.push(submission);
+    if (submission.status === "Declined") lists.declined.push(submission);
+  });
+  return lists;
 }
 
 function cacheDepartmentStatusViews(submissions) {
@@ -186,6 +188,49 @@ function createEditForm(submission) {
   existingList.setAttribute("aria-live", "polite");
   existingAttachmentField.append(existingLabel, existingList);
 
+  function renderSubmissionAttachments() {
+    const submissionCard = document.getElementById(`submission-${submission.id}`);
+    if (!submissionCard) return;
+    const currentAttachments = Array.from(submissionCard.children).find((child) =>
+      child.classList.contains("entry-attachments")
+    );
+    const updatedAttachments = EventApp.createAttachmentLinks(submission.attachments);
+    if (currentAttachments) {
+      if (updatedAttachments) currentAttachments.replaceWith(updatedAttachments);
+      else currentAttachments.remove();
+      return;
+    }
+    if (updatedAttachments) {
+      const insertionPoint = Array.from(submissionCard.children).find((child) =>
+        child.classList.contains("review-comment") ||
+        child.classList.contains("secondary-button") ||
+        child.classList.contains("entry-edit-form")
+      );
+      submissionCard.insertBefore(updatedAttachments, insertionPoint || null);
+    }
+  }
+
+  function removeSubmissionAttachmentCard(attachmentId) {
+    const submissionCard = document.getElementById(`submission-${submission.id}`);
+    const attachmentContainer = Array.from(submissionCard?.children || []).find((child) =>
+      child.classList.contains("entry-attachments")
+    );
+    const attachmentCard = attachmentContainer?.querySelector(
+      `.attachment-card[data-attachment-id="${attachmentId}"]`
+    );
+    if (!attachmentContainer || !attachmentCard) return;
+    attachmentCard.remove();
+    if (submission.attachments.length === 0) {
+      attachmentContainer.remove();
+      return;
+    }
+    const count = attachmentContainer.querySelector(".attachments-heading span");
+    if (count) {
+      count.textContent =
+        `${submission.attachments.length} ${submission.attachments.length === 1 ? "file" : "files"}`;
+    }
+  }
+
   function renderExistingAttachments() {
     existingList.replaceChildren();
     const availableAttachments = submission.attachments || [];
@@ -216,6 +261,7 @@ function createEditForm(submission) {
         if (attachmentIndex === -1) return;
         const [removedAttachment] = submission.attachments.splice(attachmentIndex, 1);
         isSaving = true;
+        departmentMutationVersion += 1;
         EventApp.mutateSubmissionsCache((submissions) => submissions.map((item) =>
           item.id === submission.id
             ? {
@@ -226,14 +272,18 @@ function createEditForm(submission) {
               }
             : item
         ));
+        cacheDepartmentStatusViews(departmentSubmissions);
         renderExistingAttachments();
+        removeSubmissionAttachmentCard(Number(removedAttachment.id));
         departmentStatus.textContent = `Removing ${attachment.name}...`;
         try {
           await EventApp.request(`/api/attachments/${Number(attachment.id)}`, {
             method: "DELETE"
           });
           departmentStatus.textContent = `${attachment.name} was removed.`;
+          departmentMutationVersion += 1;
         } catch (error) {
+          departmentMutationVersion += 1;
           departmentStatus.textContent = error.message;
           if (
             !submission.attachments.some(
@@ -247,6 +297,8 @@ function createEditForm(submission) {
               ? { ...item, attachments: [...submission.attachments] }
               : item
           ));
+          cacheDepartmentStatusViews(departmentSubmissions);
+          renderSubmissionAttachments();
         } finally {
           isSaving = false;
           renderExistingAttachments();
@@ -437,17 +489,41 @@ function createSubmissionCard(submission) {
 }
 
 function renderDepartmentList(list, submissions, emptyMessage) {
-  list.replaceChildren();
   if (submissions.length === 0) {
+    const currentEmpty = list.firstElementChild;
+    if (
+      list.childElementCount === 1 &&
+      currentEmpty?.dataset.emptyMessage === emptyMessage
+    ) return;
     const empty = document.createElement("li");
     empty.className = "entry-department";
     empty.textContent = emptyMessage;
-    list.append(empty);
+    empty.dataset.emptyMessage = emptyMessage;
+    list.replaceChildren(empty);
     return;
   }
-  submissions.forEach((submission) => {
-    list.append(createSubmissionCard(submission));
+
+  const existingById = new Map(
+    Array.from(list.children)
+      .filter((item) => item.dataset.submissionId)
+      .map((item) => [item.dataset.submissionId, item])
+  );
+  const desiredItems = submissions.map((submission) => {
+    const id = String(submission.id);
+    const signature = JSON.stringify(submission);
+    let item = existingById.get(id);
+    if (!item || item.dataset.renderSignature !== signature) {
+      item = createSubmissionCard(submission);
+      item.dataset.renderSignature = signature;
+    }
+    return item;
   });
+
+  desiredItems.forEach((item, index) => {
+    const currentItem = list.children[index];
+    if (currentItem !== item) list.insertBefore(item, currentItem || null);
+  });
+  while (list.children.length > desiredItems.length) list.lastElementChild.remove();
 }
 
 async function loadDepartmentSubmissions() {

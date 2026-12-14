@@ -13,6 +13,7 @@ const programForm = document.querySelector("#program-form");
 const programAttachmentsInput = document.querySelector("#program-attachments");
 const selectedAttachmentsList = document.querySelector("#selected-attachments");
 const noAttachmentsMessage = document.querySelector("#attachments-empty");
+const views = Array.from(document.querySelectorAll(".view"));
 let resetToken = "";
 let selectedProgramFiles = [];
 let programSubmissionInProgress = false;
@@ -59,7 +60,7 @@ function showView(viewId, animate = false) {
   const activeView = document.getElementById(viewId);
   const shouldAnimate =
     animate || viewId === "sign-in-view" || viewId === "create-view";
-  document.querySelectorAll(".view").forEach((view) => {
+  views.forEach((view) => {
     view.classList.remove("view-enter");
     view.hidden = view.id !== viewId;
   });
@@ -320,6 +321,7 @@ document.querySelector("#admin-program-form").addEventListener("submit", async (
     ...submissions.filter((submission) => submission.id !== optimisticId)
   ]);
   submitButton.disabled = true;
+  adminProgramStatus.textContent = "Submitting your program...";
   try {
     const result = await EventApp.request("/api/submissions", {
       method: "POST",
@@ -349,14 +351,17 @@ document.querySelector("#admin-program-form").addEventListener("submit", async (
 
 programForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (programSubmissionInProgress) return;
   const form = event.currentTarget;
   const submitButton = form.querySelector('button[type="submit"]');
+  programSubmissionInProgress = true;
+  submitButton.disabled = true;
+  dataStatus.textContent = "Submitting your program...";
   const values = new FormData(form);
   values.delete("attachments");
   selectedProgramFiles.forEach((file) => {
     values.append("attachments", file, file.name);
   });
-  dataStatus.textContent = "";
   const optimisticId = -Date.now();
   const cachedUser = EventApp.cachedSessionUser();
   const optimisticSubmission = {
@@ -375,8 +380,6 @@ programForm.addEventListener("submit", async (event) => {
     optimisticSubmission,
     ...submissions.filter((submission) => submission.id !== optimisticId)
   ]);
-  submitButton.disabled = true;
-  programSubmissionInProgress = true;
   renderSelectedAttachments();
   try {
     const result = await EventApp.request("/api/submissions", {

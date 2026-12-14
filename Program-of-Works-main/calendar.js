@@ -48,6 +48,18 @@ function indexCalendarSubmissions(items) {
   return index;
 }
 
+function sameCalendarSubmissions(current, updated) {
+  return current.length === updated.length &&
+    current.every((submission, index) => {
+      const nextSubmission = updated[index];
+      return submission.id === nextSubmission.id &&
+        submission.date === nextSubmission.date &&
+        submission.name === nextSubmission.name &&
+        submission.department === nextSubmission.department &&
+        submission.type === nextSubmission.type;
+    });
+}
+
 function createCalendarEvent(submission, compact) {
   const item = document.createElement(compact ? "div" : "li");
   item.className = compact ? "calendar-event" : "calendar-agenda-item";
@@ -163,7 +175,7 @@ async function loadCalendar() {
     }
     const updatedSubmissions = validCalendarSubmissions(result.submissions);
     const changed = !hasLoadedCalendar ||
-      JSON.stringify(updatedSubmissions) !== JSON.stringify(submissions);
+      !sameCalendarSubmissions(submissions, updatedSubmissions);
     if (changed) {
       submissions = updatedSubmissions;
       eventsByMonth = indexCalendarSubmissions(updatedSubmissions);

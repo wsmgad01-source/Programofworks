@@ -527,6 +527,12 @@ def initialize_database():
             );
             CREATE INDEX IF NOT EXISTS submissions_department_status
                 ON submissions(department, status, created_at);
+            CREATE INDEX IF NOT EXISTS submissions_calendar_status_date_id
+                ON submissions(status, event_date, id);
+            CREATE INDEX IF NOT EXISTS submissions_department_created_at_id
+                ON submissions(department, created_at DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS submissions_created_at_id
+                ON submissions(created_at DESC, id DESC);
             CREATE TABLE IF NOT EXISTS submission_attachments (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 submission_id INTEGER NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,

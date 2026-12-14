@@ -11,6 +11,7 @@
   const inFlightGetRequests = new Map();
   let sessionCacheVersion = 0;
   let submissionsCacheVersion = 0;
+  let calendarCacheVersion = 0;
   const prefetchedPages = new Map();
   const PREFETCHABLE_PAGES = new Set([
     "review.html",
@@ -127,9 +128,14 @@
   }
 
   function cacheRoleSubmissions(submissions) {
-    const approved = submissions.filter((submission) => submission.status === "Approved");
-    const pending = submissions.filter((submission) => submission.status === "Pending");
-    const declined = submissions.filter((submission) => submission.status === "Declined");
+    const approved = [];
+    const pending = [];
+    const declined = [];
+    submissions.forEach((submission) => {
+      if (submission.status === "Approved") approved.push(submission);
+      if (submission.status === "Pending") pending.push(submission);
+      if (submission.status === "Declined") declined.push(submission);
+    });
     return {
       [API_RESPONSE_CACHE_KEYS.approvedSubmissions]: JSON.stringify(approved),
       [API_RESPONSE_CACHE_KEYS.pendingSubmissions]: JSON.stringify({
@@ -145,6 +151,88 @@
           declined: declined.length
         }
       })
+    };
+  }
+
+  function calendarEvent(submission) {
+    return {
+      id: submission.id,
+      department: submission.department,
+      type: submission.type,
+      name: submission.name,
+      date: submission.date
+    };
+  }
+
+  function sameCalendarEvent(left, right) {
+    return left.date === right.date &&
+      left.name === right.name &&
+      left.type === right.type &&
+      left.department === right.department;
+  }
+
+  function updateCalendarCache(previous, next) {
+    const previousById = new Map(previous.map((submission) => [submission.id, submission]));
+    const nextById = new Map(next.map((submission) => [submission.id, submission]));
+    let affected = false;
+
+    previous.forEach((submission) => {
+      if (submission.status !== "Approved") return;
+      const updated = nextById.get(submission.id);
+      if (!updated || updated.status !== "Approved") {
+        affected = true;
+      } else if (!sameCalendarEvent(submission, updated)) {
+        affected = true;
+      }
+    });
+
+    next.forEach((submission) => {
+      if (submission.status !== "Approved") return;
+      const previousSubmission = previousById.get(submission.id);
+      if (
+        !previousSubmission ||
+        previousSubmission.status !== "Approved" ||
+        !sameCalendarEvent(previousSubmission, submission)
+      ) {
+        affected = true;
+      }
+    });
+
+    if (!affected) return { affected, entry: null };
+    const cachedCalendar = cachedRequest("/api/calendar");
+    if (!cachedCalendar) return { affected, entry: null };
+    const calendarById = new Map(
+      cachedCalendar.submissions.map((submission) => [submission.id, submission])
+    );
+    previous.forEach((submission) => {
+      if (submission.status !== "Approved") return;
+      const updated = nextById.get(submission.id);
+      if (!updated || updated.status !== "Approved") {
+        calendarById.delete(submission.id);
+      } else if (!sameCalendarEvent(submission, updated)) {
+        calendarById.set(submission.id, calendarEvent(updated));
+      }
+    });
+    next.forEach((submission) => {
+      if (submission.status !== "Approved") return;
+      const previousSubmission = previousById.get(submission.id);
+      if (
+        !previousSubmission ||
+        previousSubmission.status !== "Approved" ||
+        !sameCalendarEvent(previousSubmission, submission)
+      ) {
+        calendarById.set(submission.id, calendarEvent(submission));
+      }
+    });
+    const submissions = Array.from(calendarById.values()).sort((left, right) =>
+      left.date.localeCompare(right.date) || Number(left.id) - Number(right.id)
+    );
+    return {
+      affected,
+      entry: [
+        API_RESPONSE_CACHE_KEYS["/api/calendar"],
+        JSON.stringify({ ...cachedCalendar, submissions })
+      ]
     };
   }
 
@@ -197,30 +285,22 @@
     if (!Array.isArray(next)) {
       throw new TypeError("The submission cache updater must return an array.");
     }
-    const previousById = new Map(existing.map((submission) => [submission.id, submission]));
-    const invalidatesCalendar = next.some((submission) => {
-      const previous = previousById.get(submission.id);
-      if (!previous) return submission.status === "Approved";
-      if (previous.status !== submission.status) {
-        return previous.status === "Approved" || submission.status === "Approved";
-      }
-      return submission.status === "Approved" &&
-        (
-          previous.date !== submission.date ||
-          previous.name !== submission.name ||
-          previous.type !== submission.type ||
-          previous.department !== submission.department
-        );
-    });
+    const calendarUpdate = updateCalendarCache(existing, next);
 
     const entries = [
       [API_RESPONSE_CACHE_KEYS["/api/submissions"], JSON.stringify({ submissions: next })],
       ...Object.entries(cacheRoleSubmissions(next))
     ];
-    if (invalidatesCalendar) entries.push([API_RESPONSE_CACHE_KEYS["/api/calendar"], null]);
+    if (calendarUpdate.entry) entries.push(calendarUpdate.entry);
     writeCacheTransaction(entries);
-    const pendingCount = next.filter((submission) => submission.status === "Pending").length;
-    const approvedCount = next.filter((submission) => submission.status === "Approved").length;
+    let pendingCount = 0;
+    let approvedCount = 0;
+    let declinedCount = 0;
+    next.forEach((submission) => {
+      if (submission.status === "Pending") pendingCount += 1;
+      if (submission.status === "Approved") approvedCount += 1;
+      if (submission.status === "Declined") declinedCount += 1;
+    });
     const pendingCountElement = document.querySelector("#pending-count");
     const approvedCountElement = document.querySelector("#approved-count");
     const returnCountElement = document.querySelector("#return-count");
@@ -233,11 +313,10 @@
     if (pendingTabCount) pendingTabCount.textContent = String(pendingCount);
     if (approvedTabCount) approvedTabCount.textContent = String(approvedCount);
     if (declinedTabCount) {
-      declinedTabCount.textContent = String(
-        next.filter((submission) => submission.status === "Declined").length
-      );
+      declinedTabCount.textContent = String(declinedCount);
     }
     submissionsCacheVersion += 1;
+    if (calendarUpdate.affected) calendarCacheVersion += 1;
     return next;
   }
 
@@ -265,11 +344,14 @@
     return sharedRequest;
   }
 
-  async function performRequest(path, settings, retryOnSessionChange = true) {
+  async function performRequest(path, settings, retryOnStateChange = true) {
     const method = (settings.method || "GET").toUpperCase();
     const requestSessionVersion = sessionCacheVersion;
     const requestCacheVersion = path === "/api/submissions"
       ? submissionsCacheVersion
+      : null;
+    const requestCalendarCacheVersion = path === "/api/calendar"
+      ? calendarCacheVersion
       : null;
     const headers = new Headers(settings.headers || {});
     if (settings.body !== undefined && !(settings.body instanceof FormData)) {
@@ -291,10 +373,18 @@
     }
 
     if (method === "GET" && requestSessionVersion !== sessionCacheVersion) {
-      if (retryOnSessionChange) {
+      if (retryOnStateChange) {
         return performRequest(path, settings, false);
       }
       throw new ApiError("The session changed while loading. Please try again.", 409);
+    }
+    if (
+      method === "GET" &&
+      path === "/api/calendar" &&
+      requestCalendarCacheVersion !== calendarCacheVersion
+    ) {
+      if (retryOnStateChange) return performRequest(path, settings, false);
+      throw new ApiError("The calendar changed while loading. Please try again.", 409);
     }
 
     if (!response.ok) {
@@ -307,10 +397,12 @@
       requestSessionVersion === sessionCacheVersion
     ) {
       if (path !== "/api/submissions" || requestCacheVersion === submissionsCacheVersion) {
-        try {
-          sessionStorage.setItem(API_RESPONSE_CACHE_KEYS[path], JSON.stringify(payload));
-        } catch (error) {
-          console.warn(`Could not cache ${path}: ${error.message}`);
+        if (path !== "/api/calendar" || requestCalendarCacheVersion === calendarCacheVersion) {
+          try {
+            sessionStorage.setItem(API_RESPONSE_CACHE_KEYS[path], JSON.stringify(payload));
+          } catch (error) {
+            console.warn(`Could not cache ${path}: ${error.message}`);
+          }
         }
       }
     }
@@ -325,7 +417,8 @@
   }
 
   function prefetch(path) {
-    return request(path);
+    const cached = cachedRequest(path);
+    return cached === null ? request(path) : Promise.resolve(cached);
   }
 
   function prefetchPage(path) {
@@ -379,6 +472,8 @@
   }
 
   document.addEventListener("pointerenter", prefetchNavigation, true);
+  document.addEventListener("pointerdown", prefetchNavigation, true);
+  document.addEventListener("focusin", prefetchNavigation, true);
   document.addEventListener("touchstart", prefetchNavigation, { capture: true, passive: true });
 
   async function session() {
@@ -447,6 +542,28 @@
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  let movedPreviewImage = null;
+  let movedPreviewImageParent = null;
+  let movedPreviewImageNextSibling = null;
+  let movedPreviewImageAlt = "";
+
+  function restorePreviewImage() {
+    if (!movedPreviewImage) return;
+    const parent = movedPreviewImageParent;
+    const nextSibling = movedPreviewImageNextSibling;
+    movedPreviewImage.alt = movedPreviewImageAlt;
+    if (parent) {
+      parent.insertBefore(
+        movedPreviewImage,
+        nextSibling?.parentNode === parent ? nextSibling : null
+      );
+    }
+    movedPreviewImage = null;
+    movedPreviewImageParent = null;
+    movedPreviewImageNextSibling = null;
+    movedPreviewImageAlt = "";
+  }
+
   function createAttachmentLinks(attachments) {
     if (!Array.isArray(attachments) || attachments.length === 0) return null;
     const container = document.createElement("div");
@@ -472,6 +589,7 @@
       ) return;
       const item = document.createElement("article");
       item.className = "attachment-card";
+      item.dataset.attachmentId = String(id);
       const extension = attachment.name.includes(".")
         ? attachment.name.split(".").pop().toUpperCase()
         : "FILE";
@@ -521,14 +639,18 @@
       previewButton.type = "button";
       previewButton.className = "attachment-open";
       previewButton.textContent = previewable ? "Preview" : "Open";
-      previewButton.addEventListener("click", () => openAttachmentPreview(attachment, url));
+      previewButton.addEventListener("click", () =>
+        openAttachmentPreview(attachment, url, preview.querySelector("img"))
+      );
       const download = document.createElement("a");
       download.className = "attachment-download";
       download.href = `${url}?download=1`;
       download.textContent = "Download";
       actions.append(previewButton, download);
       item.append(preview, details, actions);
-      preview.addEventListener("click", () => openAttachmentPreview(attachment, url));
+      preview.addEventListener("click", () =>
+        openAttachmentPreview(attachment, url, preview.querySelector("img"))
+      );
       list.append(item);
     });
     if (list.childElementCount === 0) return null;
@@ -536,7 +658,7 @@
     return container;
   }
 
-  function openAttachmentPreview(attachment, url) {
+  function openAttachmentPreview(attachment, url, previewImage) {
     let dialog = document.querySelector("#attachment-preview-dialog");
     if (!dialog) {
       dialog = document.createElement("dialog");
@@ -557,6 +679,7 @@
         </div>`;
       document.body.append(dialog);
       dialog.querySelector(".attachment-dialog-close").addEventListener("click", () => dialog.close());
+      dialog.addEventListener("close", restorePreviewImage);
       dialog.addEventListener("click", (event) => {
         if (event.target === dialog) dialog.close();
       });
@@ -580,11 +703,24 @@
       extension === "jpeg" ||
       extension === "png"
     ) {
-      const image = document.createElement("img");
-      image.alt = attachment.name;
-      image.decoding = "async";
-      image.src = url;
-      content.append(image);
+      if (
+        typeof dialog.showModal === "function" &&
+        previewImage?.complete &&
+        previewImage.naturalWidth > 0
+      ) {
+        movedPreviewImage = previewImage;
+        movedPreviewImageParent = previewImage.parentNode;
+        movedPreviewImageNextSibling = previewImage.nextSibling;
+        movedPreviewImageAlt = previewImage.alt;
+        previewImage.alt = attachment.name;
+        content.append(previewImage);
+      } else {
+        const image = document.createElement("img");
+        image.alt = attachment.name;
+        image.decoding = "async";
+        image.src = url;
+        content.append(image);
+      }
     } else if (mimeType === "application/pdf" || extension === "pdf") {
       const frame = document.createElement("iframe");
       frame.src = url;
