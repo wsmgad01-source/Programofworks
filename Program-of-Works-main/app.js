@@ -353,22 +353,43 @@ function updateReturnOptions(submissions) {
   })));
   if (returnProgramSelect.dataset.optionsSignature !== optionsSignature) {
     const selectedId = returnProgramSelect.value;
-    returnProgramSelect.replaceChildren();
-    const placeholder = document.createElement("option");
+    const existingOptions = Array.from(returnProgramSelect.options);
+    const placeholder = existingOptions.find((option) => option.value === "") ||
+      document.createElement("option");
     placeholder.value = "";
     placeholder.textContent = "Select an Approved program of works";
     placeholder.disabled = true;
-    placeholder.selected = true;
-    returnProgramSelect.append(placeholder);
+    const optionsById = new Map(
+      existingOptions
+        .filter((option) => option.value)
+        .map((option) => [option.value, option])
+    );
+    const desiredOptions = [placeholder];
     approved.forEach((submission) => {
-      const option = document.createElement("option");
-      option.value = String(submission.id);
-      option.textContent =
+      const id = String(submission.id);
+      let option = optionsById.get(id);
+      if (!option) {
+        option = document.createElement("option");
+        option.value = id;
+      }
+      const text =
         `${submission.type} — ${submission.name} (${submission.department}, ${EventApp.formatDate(submission.date)})`;
-      returnProgramSelect.append(option);
+      if (option.textContent !== text) option.textContent = text;
+      desiredOptions.push(option);
     });
+    desiredOptions.forEach((option, index) => {
+      const currentOption = returnProgramSelect.options[index];
+      if (currentOption !== option) {
+        returnProgramSelect.insertBefore(option, currentOption || null);
+      }
+    });
+    while (returnProgramSelect.options.length > desiredOptions.length) {
+      returnProgramSelect.remove(returnProgramSelect.options.length - 1);
+    }
     if (approved.some((submission) => String(submission.id) === selectedId)) {
       returnProgramSelect.value = selectedId;
+    } else {
+      returnProgramSelect.value = "";
     }
     returnProgramSelect.dataset.optionsSignature = optionsSignature;
   }
@@ -403,6 +424,7 @@ if (returnForm) {
     }
     submitButton.disabled = true;
     const savedComment = comment.trim();
+    const previousSubmissions = allSubmissions.slice();
     const previousSubmission = allSubmissions.find((item) => item.id === submission.id) ||
       submission;
     const optimisticUpdatedAt = Math.floor(Date.now() / 1000);
@@ -428,28 +450,35 @@ if (returnForm) {
         method: "POST",
         body: JSON.stringify({ comment: savedComment })
       });
-      if (response.submission) {
-        const reconciledSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
-          item.id === submission.id
-            ? {
-                ...item,
-                status: response.submission.status,
-                comment: response.submission.comment,
-                updated_at: response.submission.updated_at
-              }
-            : item
-        ));
-        renderSubmissions(reconciledSubmissions);
+      if (
+        !response.submission ||
+        response.submission.id !== submission.id ||
+        response.submission.status !== "Declined"
+      ) {
+        throw new Error("The server returned an invalid return response.");
       }
+      const reconciledSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
+        item.id === submission.id
+          ? {
+              ...item,
+              status: response.submission.status,
+              comment: response.submission.comment,
+              updated_at: response.submission.updated_at
+            }
+          : item
+      ));
+      renderSubmissions(reconciledSubmissions);
       if (response.notification_warning) {
         dataStatus.textContent = `${returnMessage} ${response.notification_warning}`;
       }
       if (!hasFullSubmissionsCache) refreshSubmissions();
     } catch (error) {
       pendingReturnUpdates.delete(submission.id);
-      const restoredSubmissions = EventApp.mutateSubmissionsCache((items) =>
-        items.map((item) => item.id === submission.id ? previousSubmission : item)
-      );
+      const restoredSubmissions = error.status === 401
+        ? previousSubmissions
+        : EventApp.mutateSubmissionsCache((items) =>
+            items.map((item) => item.id === submission.id ? previousSubmission : item)
+          );
       renderSubmissions(restoredSubmissions, error.status !== 401);
       activateReviewedTab(returnTab);
       returnProgramSelect.value = String(submission.id);

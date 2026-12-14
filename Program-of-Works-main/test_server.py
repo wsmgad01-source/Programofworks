@@ -1115,6 +1115,41 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(result["submission"]["status"], "Declined")
         self.assertEqual(result["submission"]["comment"], "Please update the schedule.")
 
+    def test_admin_return_succeeds_when_notification_thread_cannot_start(self):
+        submission = self.create_submission(self.mho, "Return with unavailable mail worker")
+        with server.database() as connection:
+            connection.execute(
+                "UPDATE submissions SET status = 'Approved' WHERE id = ?",
+                (submission["id"],),
+            )
+            connection.execute(
+                "UPDATE users SET email = ? WHERE username = ?",
+                ("mho@example.com", "mho-user"),
+            )
+
+        original_thread = threading.Thread
+
+        def thread_factory(*args, **kwargs):
+            if getattr(kwargs.get("target"), "__name__", "") == "notify_submitter":
+                class UnavailableThread:
+                    def start(self):
+                        raise RuntimeError("worker unavailable")
+
+                return UnavailableThread()
+            return original_thread(*args, **kwargs)
+
+        with patch("server.threading.Thread", side_effect=thread_factory):
+            status, result = self.request(
+                self.admin,
+                f"/api/submissions/{submission['id']}/return",
+                "POST",
+                {"comment": "Please update the schedule."},
+            )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result["submission"]["status"], "Declined")
+        self.assertIn("notification email could not be started", result["notification_warning"])
+
     def test_corrected_submission_notifies_configured_admin(self):
         server.set_admin_email("admin@example.com")
         submission = self.create_submission(self.mho, "Needs correction")

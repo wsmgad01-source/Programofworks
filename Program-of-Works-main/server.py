@@ -1912,12 +1912,22 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 "address for notifications."
             )
         else:
-            threading.Thread(
-                target=self.notify_submitter,
-                args=(row, "Declined", comment.strip()),
-                kwargs={"returned": True},
-                daemon=True,
-            ).start()
+            try:
+                threading.Thread(
+                    target=self.notify_submitter,
+                    args=(row, "Declined", comment.strip()),
+                    kwargs={"returned": True},
+                    daemon=True,
+                ).start()
+            except RuntimeError as error:
+                self.log_error(
+                    "Could not start return notification for submission %s: %s",
+                    submission_id,
+                    error,
+                )
+                response["notification_warning"] = (
+                    "The return was saved, but the notification email could not be started."
+                )
         self.send_json(200, response)
 
     def notify_submitter(self, submission, decision, comment, returned=False):
