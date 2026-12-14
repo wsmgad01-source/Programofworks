@@ -96,14 +96,6 @@ document.querySelectorAll(".department-status-tabs .status-heading-button").forE
       otherSection.classList.remove("is-selected");
     });
     if (section) section.classList.add("is-selected");
-    const status = button.id.replace("-tab", "");
-    if (status === "approved" || status === "declined") {
-      EventApp.markNotificationsRead(
-        departmentSubmissions.filter((submission) =>
-          submission.status === (status === "approved" ? "Approved" : "Declined")
-        )
-      );
-    }
   });
 });
 
@@ -494,7 +486,7 @@ function renderDepartmentSubmissions(submissions) {
   );
   const snapshot = JSON.stringify(visibleSubmissions);
   if (snapshot === lastDepartmentSnapshot) {
-    openSubmissionNotification();
+    focusSubmissionFromHash();
     return;
   }
   lastDepartmentSnapshot = snapshot;
@@ -508,10 +500,10 @@ function renderDepartmentSubmissions(submissions) {
   document.querySelector("#pending-tab-count").textContent = String(pending.length);
   document.querySelector("#approved-tab-count").textContent = String(approved.length);
   document.querySelector("#declined-tab-count").textContent = String(declined.length);
-  openSubmissionNotification();
+  focusSubmissionFromHash();
 }
 
-function openSubmissionNotification() {
+function focusSubmissionFromHash() {
   const match = window.location.hash.match(/^#submission-(\d+)$/);
   if (!match) return;
   const submissionId = Number(match[1]);

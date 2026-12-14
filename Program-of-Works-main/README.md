@@ -90,9 +90,6 @@ the signed-in user's access. Static HTTP requests are limited to the website's
 public pages and assets; backend source, configuration, and database files are
 not served as website files. The service-role key is used by the Python backend
 only. Keep the bucket private and do not expose this key to the frontend.
-The workspace notification bell shows pending Admin reviews and unread
-Department decisions. Notifications render from the existing browser cache
-before background refresh, and Department read state is stored per username.
 Versioned static assets are cached immutably for one year; update their `?v=`
 query whenever the asset contents change. HTML pages revalidate on navigation.
 

@@ -90,10 +90,10 @@ function cachePendingSubmissions(submissions) {
 function renderPendingSubmissions(pending) {
   document.querySelector("#pending-count").textContent = `${pending.length} pending`;
   renderList(reviewList, pending, true, "No pending programs or events from any department.");
-  openReviewNotification();
+  focusSubmissionFromHash();
 }
 
-function openReviewNotification() {
+function focusSubmissionFromHash() {
   if (pageType !== "review") return;
   const match = window.location.hash.match(/^#submission-(\d+)$/);
   if (!match) return;

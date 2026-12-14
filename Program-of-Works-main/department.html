@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d3327">
   <title>Program of Works</title>
-  <link rel="stylesheet" href="review.css?v=identity-row-v1">
+  <link rel="stylesheet" href="review.css?v=remove-notification-ui-v1">
   <script src="api.js?v=session-isolation-v1" defer></script>
-  <script src="workspace.js?v=hide-identity-controls-v1" defer></script>
+  <script src="workspace.js?v=session-sync-v1" defer></script>
   <script src="department.js?v=correction-warning-v1" defer></script>
 </head>
 <body data-page="department" data-required-role="department">
@@ -58,14 +58,12 @@
       <div class="department-status-tabs" role="tablist" aria-label="Submission status">
         <button class="status-heading-button" type="button" role="tab" id="approved-tab" data-status-section="approved-list" aria-controls="approved-list" aria-selected="false" tabindex="-1">
           Approved <span class="status-tab-count" id="approved-tab-count"></span>
-          <span class="status-tab-unread" id="approved-unread-count" hidden></span>
         </button>
         <button class="status-heading-button is-active" type="button" role="tab" id="pending-tab" data-status-section="pending-list" aria-controls="pending-list" aria-selected="true" tabindex="0">
           Pending <span class="status-tab-count" id="pending-tab-count"></span>
         </button>
         <button class="status-heading-button" type="button" role="tab" id="declined-tab" data-status-section="declined-list" aria-controls="declined-list" aria-selected="false" tabindex="-1">
           Declined <span class="status-tab-count" id="declined-tab-count"></span>
-          <span class="status-tab-unread" id="declined-unread-count" hidden></span>
         </button>
       </div>
       <div class="department-status-grid">

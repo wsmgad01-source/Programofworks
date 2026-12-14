@@ -238,9 +238,6 @@
       );
     }
     submissionsCacheVersion += 1;
-    if (typeof window.EventApp?.refreshNotifications === "function") {
-      window.EventApp.refreshNotifications();
-    }
     return next;
   }
 
