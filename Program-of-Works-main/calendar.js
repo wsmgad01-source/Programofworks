@@ -16,13 +16,20 @@ function dateKey(date) {
   return `${year}-${month}-${day}`;
 }
 
+function isValidCalendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function validCalendarSubmissions(submissions) {
   return submissions.filter((submission) =>
     submission &&
     typeof submission.date === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(submission.date) &&
+    isValidCalendarDate(submission.date) &&
     typeof submission.name === "string" &&
-    typeof submission.department === "string"
+    typeof submission.department === "string" &&
+    typeof submission.type === "string"
   );
 }
 
