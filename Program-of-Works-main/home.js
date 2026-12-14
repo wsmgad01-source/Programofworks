@@ -304,6 +304,23 @@ document.querySelector("#admin-program-form").addEventListener("submit", async (
   const values = new FormData(form);
   adminProgramStatus.textContent = "";
   adminProgramStatus.classList.remove("error");
+  const optimisticId = -Date.now();
+  const optimisticSubmission = {
+    id: optimisticId,
+    username: EventApp.cachedSessionUser()?.username || "",
+    department: values.get("department"),
+    type: values.get("type"),
+    name: String(values.get("name")).trim(),
+    date: values.get("date"),
+    status: "Pending",
+    comment: "",
+    attachments: [],
+    updated_at: Math.floor(Date.now() / 1000)
+  };
+  EventApp.mutateSubmissionsCache((submissions) => [
+    optimisticSubmission,
+    ...submissions.filter((submission) => submission.id !== optimisticId)
+  ]);
   submitButton.disabled = true;
   try {
     const result = await EventApp.request("/api/submissions", {
@@ -315,10 +332,16 @@ document.querySelector("#admin-program-form").addEventListener("submit", async (
         date: values.get("date")
       })
     });
+    EventApp.mutateSubmissionsCache((submissions) => submissions.map((submission) =>
+      submission.id === optimisticId ? result.submission : submission
+    ));
     form.reset();
     adminProgramStatus.textContent =
       `${result.submission.type} submitted for ${result.submission.department} and added to the pending review queue.`;
   } catch (error) {
+    EventApp.mutateSubmissionsCache((submissions) =>
+      submissions.filter((submission) => submission.id !== optimisticId)
+    );
     adminProgramStatus.textContent = error.message;
     adminProgramStatus.classList.add("error");
   } finally {
@@ -336,6 +359,24 @@ programForm.addEventListener("submit", async (event) => {
     values.append("attachments", file, file.name);
   });
   dataStatus.textContent = "";
+  const optimisticId = -Date.now();
+  const cachedUser = EventApp.cachedSessionUser();
+  const optimisticSubmission = {
+    id: optimisticId,
+    username: cachedUser?.username || "",
+    department: cachedUser?.department || "",
+    type: values.get("type"),
+    name: String(values.get("name")).trim(),
+    date: values.get("date"),
+    status: "Pending",
+    comment: "",
+    attachments: [],
+    updated_at: Math.floor(Date.now() / 1000)
+  };
+  EventApp.mutateSubmissionsCache((submissions) => [
+    optimisticSubmission,
+    ...submissions.filter((submission) => submission.id !== optimisticId)
+  ]);
   submitButton.disabled = true;
   programSubmissionInProgress = true;
   renderSelectedAttachments();
@@ -344,16 +385,22 @@ programForm.addEventListener("submit", async (event) => {
       method: "POST",
       body: values
     });
+    EventApp.mutateSubmissionsCache((submissions) => submissions.map((submission) =>
+      submission.id === optimisticId ? result.submission : submission
+    ));
     selectedProgramFiles = [];
     renderSelectedAttachments();
     sessionStorage.setItem(
       "portal-message",
       result.notification_warning
         ? `Submission saved. ${result.notification_warning}`
-        : "Submission saved and the Admin has been notified."
+        : "Submission saved and sent to the Admin review queue."
     );
     window.location.assign("submissions.html");
   } catch (error) {
+    EventApp.mutateSubmissionsCache((submissions) =>
+      submissions.filter((submission) => submission.id !== optimisticId)
+    );
     dataStatus.textContent = error.message;
   } finally {
     programSubmissionInProgress = false;

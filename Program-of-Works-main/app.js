@@ -282,35 +282,20 @@ function createReviewControls(submission) {
       return;
     }
 
+    saveButton.disabled = true;
     message.textContent = "";
     const previousSubmissions = EventApp.cachedRequest("/api/submissions")?.submissions ||
       currentSubmissions;
     const previousSubmission = previousSubmissions.find((item) => item.id === submission.id) ||
       submission;
-    const previousApproved = hasFullSubmissionsCache
-      ? getApprovedSubmissions(previousSubmissions)
-      : getCachedApprovedSubmissions();
     const savedComment = commentInput.value.trim();
-    const optimisticSubmissions = previousSubmissions.map((item) =>
-      item.id === submission.id
-        ? { ...item, status: decision, comment: savedComment }
-        : item
-    );
+    const optimisticUpdatedAt = Math.floor(Date.now() / 1000);
     pendingReviewUpdates.set(submission.id, { status: decision, comment: savedComment });
-    if (hasFullSubmissionsCache) {
-      cacheApprovedSubmissions(optimisticSubmissions);
-    } else {
-      const optimisticApproved = (previousApproved || []).filter(
-        (item) => item.id !== submission.id
-      );
-      if (decision === "Approved") {
-        const updatedSubmission = optimisticSubmissions.find(
-          (item) => item.id === submission.id
-        );
-        if (updatedSubmission) optimisticApproved.push(updatedSubmission);
-      }
-      cacheApprovedSubmissions(optimisticApproved);
-    }
+    const optimisticSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
+      item.id === submission.id
+        ? { ...item, status: decision, comment: savedComment, updated_at: optimisticUpdatedAt }
+        : item
+    ));
     renderSubmissions(optimisticSubmissions);
 
     try {
@@ -319,17 +304,16 @@ function createReviewControls(submission) {
         body: JSON.stringify({ status: decision, comment: commentInput.value })
       });
       if (result.submission) {
-        const latestSubmissions = EventApp.cachedRequest("/api/submissions")?.submissions ||
-          optimisticSubmissions;
-        const reconciledSubmissions = latestSubmissions.map((item) =>
+        const reconciledSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
           item.id === submission.id
             ? {
                 ...item,
                 status: result.submission.status,
-                comment: result.submission.comment
+                comment: result.submission.comment,
+                updated_at: result.submission.updated_at
               }
             : item
-        );
+        ));
         renderSubmissions(reconciledSubmissions);
       }
       const decisionMessage = decision === "Declined"
@@ -341,21 +325,13 @@ function createReviewControls(submission) {
       if (!hasFullSubmissionsCache) refreshSubmissions();
     } catch (error) {
       pendingReviewUpdates.delete(submission.id);
-      const restoredSubmissions = hasFullSubmissionsCache
-        ? allSubmissions.map((item) =>
+      const restoredSubmissions = error.status === 401
+        ? previousSubmissions
+        : EventApp.mutateSubmissionsCache((items) => items.map((item) =>
             item.id === submission.id ? previousSubmission : item
-          )
-        : previousSubmissions;
+          ));
       renderSubmissions(restoredSubmissions, error.status !== 401);
-      if (error.status !== 401) {
-        if (hasFullSubmissionsCache) {
-          cacheApprovedSubmissions(restoredSubmissions);
-        } else if (previousApproved) {
-          cacheApprovedSubmissions(previousApproved);
-        } else {
-          sessionStorage.removeItem(APPROVED_SUBMISSIONS_CACHE_KEY);
-        }
-      }
+      saveButton.disabled = false;
       showReviewErrorToast(error.message);
     }
   });
@@ -400,6 +376,8 @@ function updateReturnOptions(submissions) {
 if (returnForm) {
   returnForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const submitButton = returnForm.querySelector('button[type="submit"]');
+    if (submitButton.disabled) return;
     const submission = currentSubmissions.find(
       (item) => item.id === Number(returnProgramSelect.value) && item.status === "Approved"
     );
@@ -413,20 +391,22 @@ if (returnForm) {
       returnStatus.textContent = "Add a comment explaining what needs correction.";
       return;
     }
+    submitButton.disabled = true;
     const savedComment = comment.trim();
     const previousSubmission = allSubmissions.find((item) => item.id === submission.id) ||
       submission;
-    const optimisticSubmissions = allSubmissions.map((item) =>
-      item.id === submission.id
-        ? { ...item, status: "Declined", comment: savedComment }
-        : item
-    );
+    const optimisticUpdatedAt = Math.floor(Date.now() / 1000);
     pendingReturnUpdates.set(submission.id, {
       status: "Declined",
       comment: savedComment
     });
     returnStatus.textContent = "";
     returnForm.reset();
+    const optimisticSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
+      item.id === submission.id
+        ? { ...item, status: "Declined", comment: savedComment, updated_at: optimisticUpdatedAt }
+        : item
+    ));
     renderSubmissions(optimisticSubmissions);
     const returnMessage =
       `${submission.name} was returned to ${submission.department} for correction.`;
@@ -439,15 +419,16 @@ if (returnForm) {
         body: JSON.stringify({ comment: savedComment })
       });
       if (response.submission) {
-        const reconciledSubmissions = allSubmissions.map((item) =>
+        const reconciledSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
           item.id === submission.id
             ? {
                 ...item,
                 status: response.submission.status,
-                comment: response.submission.comment
+                comment: response.submission.comment,
+                updated_at: response.submission.updated_at
               }
             : item
-        );
+        ));
         renderSubmissions(reconciledSubmissions);
       }
       if (response.notification_warning) {
@@ -456,13 +437,14 @@ if (returnForm) {
       if (!hasFullSubmissionsCache) refreshSubmissions();
     } catch (error) {
       pendingReturnUpdates.delete(submission.id);
-      const restoredSubmissions = allSubmissions.map((item) =>
-        item.id === submission.id ? previousSubmission : item
+      const restoredSubmissions = EventApp.mutateSubmissionsCache((items) =>
+        items.map((item) => item.id === submission.id ? previousSubmission : item)
       );
       renderSubmissions(restoredSubmissions, error.status !== 401);
       activateReviewedTab(returnTab);
       returnProgramSelect.value = String(submission.id);
       returnForm.querySelector('textarea[name="comment"]').value = comment;
+      submitButton.disabled = false;
       returnStatus.textContent = "";
       dataStatus.textContent = "";
       showReviewErrorToast(error.message);

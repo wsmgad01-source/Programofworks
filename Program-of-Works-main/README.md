@@ -120,6 +120,9 @@ username and password are not overwritten. Department submissions send an email
 to the saved Admin email with the submitter, department, title, type, planned
 date, UTC submission date, and attachment names. The Admin email is not included
 in public page content or submission API responses.
+Submission confirmation returns as soon as the database save is complete; Admin
+email delivery runs in the background and failures are recorded in application
+logs rather than delaying submission.
 
 Department account confirmations, submission approval/decline notifications,
 password reset links, and password-change confirmations require an SMTP service.

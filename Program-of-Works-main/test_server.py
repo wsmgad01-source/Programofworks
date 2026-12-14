@@ -428,15 +428,18 @@ class ApplicationAPITests(unittest.TestCase):
 
     def test_department_submission_notifies_configured_admin(self):
         server.set_admin_email("admin@example.com")
+        notification_sent = threading.Event()
         payload = {
             "type": "Program",
             "name": "Community health outreach",
             "date": "2026-12-20",
         }
         with patch("server.send_new_submission_admin_email") as send_email:
+            send_email.side_effect = lambda *args: notification_sent.set()
             status, result = self.request(
                 self.mho, "/api/submissions", "POST", payload
             )
+            self.assertTrue(notification_sent.wait(timeout=1))
 
         self.assertEqual(status, 201)
         self.assertNotIn("notification_warning", result)
@@ -453,10 +456,12 @@ class ApplicationAPITests(unittest.TestCase):
 
     def test_department_submission_prefers_configured_admin_email(self):
         server.set_admin_email("old-admin@example.com")
+        notification_sent = threading.Event()
         with patch.dict(
             server.os.environ,
             {"EVENT_APP_ADMIN_EMAIL": "ws.mgad01@gmail.com"},
         ), patch("server.send_new_submission_admin_email") as send_email:
+            send_email.side_effect = lambda *args: notification_sent.set()
             status, result = self.request(
                 self.mho,
                 "/api/submissions",
@@ -467,6 +472,7 @@ class ApplicationAPITests(unittest.TestCase):
                     "date": "2026-12-20",
                 },
             )
+            self.assertTrue(notification_sent.wait(timeout=1))
 
         self.assertEqual(status, 201)
         self.assertNotIn("notification_warning", result)
@@ -570,11 +576,17 @@ class ApplicationAPITests(unittest.TestCase):
 
         self.assertIn("invalid", str(raised.exception))
 
-    def test_new_submission_email_failure_is_reported_after_submission_is_saved(self):
+    def test_new_submission_email_failure_does_not_delay_saved_submission(self):
         server.set_admin_email("admin@example.com")
+        notification_finished = threading.Event()
+
+        def fail_notification(*args):
+            notification_finished.set()
+            raise OSError("SMTP server unavailable")
+
         with patch(
             "server.send_new_submission_admin_email",
-            side_effect=OSError("SMTP server unavailable"),
+            side_effect=fail_notification,
         ) as send_email:
             status, result = self.request(
                 self.mho,
@@ -586,12 +598,62 @@ class ApplicationAPITests(unittest.TestCase):
                     "date": "2026-12-21",
                 },
             )
+            self.assertTrue(notification_finished.wait(timeout=1))
 
         self.assertEqual(status, 201)
         self.assertEqual(result["submission"]["name"], "Planning meeting")
-        self.assertIn("notification_warning", result)
-        self.assertIn("could not be sent", result["notification_warning"])
+        self.assertNotIn("notification_warning", result)
         send_email.assert_called_once()
+
+    def test_department_submission_response_does_not_wait_for_admin_email(self):
+        server.set_admin_email("admin@example.com")
+        notification_started = threading.Event()
+        finish_notification = threading.Event()
+        request_finished = threading.Event()
+        request_result = []
+
+        def block_email(*args):
+            notification_started.set()
+            finish_notification.wait(timeout=2)
+
+        def submit():
+            try:
+                request_result.append(
+                    self.request(
+                        self.mho,
+                        "/api/submissions",
+                        "POST",
+                        {
+                            "type": "Meeting",
+                            "name": "Planning meeting",
+                            "date": "2026-12-21",
+                        },
+                    )
+                )
+            except Exception as error:
+                request_result.append(error)
+            finally:
+                request_finished.set()
+
+        with patch("server.send_new_submission_admin_email", side_effect=block_email):
+            request_thread = threading.Thread(target=submit, daemon=True)
+            request_thread.start()
+            try:
+                self.assertTrue(
+                    request_finished.wait(timeout=1),
+                    "The submission response waited for the Admin email.",
+                )
+                self.assertTrue(notification_started.wait(timeout=1))
+            finally:
+                finish_notification.set()
+                request_thread.join(timeout=1)
+
+        self.assertFalse(request_thread.is_alive())
+        if isinstance(request_result[0], Exception):
+            raise request_result[0]
+        status, result = request_result[0]
+        self.assertEqual(status, 201)
+        self.assertEqual(result["submission"]["name"], "Planning meeting")
 
     def test_admin_review_emails_submitter_for_approval_and_decline(self):
         with server.database() as connection:

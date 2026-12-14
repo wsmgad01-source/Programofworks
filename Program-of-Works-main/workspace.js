@@ -12,6 +12,7 @@
   let notificationList = null;
   let notificationDetails = null;
   let refreshInProgress = false;
+  let lastNotificationSnapshot = null;
 
   function stateKey() {
     return `${NOTIFICATION_STATE_PREFIX}${activeUser.username}`;
@@ -29,10 +30,7 @@
   }
 
   function submissionRevision(submission) {
-    return String(
-      submission.updated_at ??
-      `${submission.status}|${submission.comment || ""}|${submission.date || ""}`
-    );
+    return `${submission.updated_at ?? ""}|${submission.status}|${submission.comment || ""}|${submission.date || ""}`;
   }
 
   function unreadDepartmentSubmissions() {
@@ -141,6 +139,9 @@
       `${notifications.length} ${activeUser.role === "admin" ? "submissions awaiting review" : "unread review updates"}`
     );
     updateStatusTabCounters(unread);
+    const snapshot = JSON.stringify(notifications);
+    if (snapshot === lastNotificationSnapshot) return;
+    lastNotificationSnapshot = snapshot;
     notificationList.replaceChildren();
 
     if (notifications.length === 0) {
@@ -214,21 +215,30 @@
     renderNotifications();
   }
 
-  async function refreshNotifications() {
-    if (!activeUser || refreshInProgress || document.visibilityState === "hidden") return;
-    refreshInProgress = true;
-    try {
-      const result = await EventApp.request("/api/submissions");
-      if (!Array.isArray(result.submissions)) {
-        throw new Error("The server returned invalid submissions for notifications.");
-      }
-      submissions = result.submissions;
+  function refreshNotifications() {
+    if (!activeUser) return;
+    const cached = EventApp.cachedRequest("/api/submissions");
+    if (cached && Array.isArray(cached.submissions)) {
+      submissions = cached.submissions;
       renderNotifications();
-    } catch (error) {
-      console.warn(`Could not refresh notifications: ${error.message}`);
-    } finally {
-      refreshInProgress = false;
     }
+    if (refreshInProgress || document.visibilityState === "hidden") return;
+    refreshInProgress = true;
+    window.setTimeout(async () => {
+      try {
+        const result = await EventApp.request("/api/submissions");
+        if (!Array.isArray(result.submissions)) {
+          throw new Error("The server returned invalid submissions for notifications.");
+        }
+        submissions = EventApp.cachedRequest("/api/submissions")?.submissions ||
+          result.submissions;
+        renderNotifications();
+      } catch (error) {
+        console.warn(`Could not refresh notifications: ${error.message}`);
+      } finally {
+        refreshInProgress = false;
+      }
+    }, 0);
   }
 
   function setWorkspaceUser(user) {
@@ -238,6 +248,7 @@
       activeUser.username !== user.username ||
       activeUser.role !== user.role;
     activeUser = user;
+    if (changedUser) lastNotificationSnapshot = null;
     ensureHeaderControls();
     if (!roleBadge) return;
     roleBadge.textContent = user.role === "admin"

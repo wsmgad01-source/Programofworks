@@ -1748,11 +1748,18 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             self.log_error("Could not remove temporary upload files: %s", error)
         response = {"submission": public_submission(row, attachment_rows)}
         if user["role"] == "department":
-            notification_warning = self.notify_admin_new_submission(
-                row, attachment_rows
-            )
-            if notification_warning:
-                response["notification_warning"] = notification_warning
+            try:
+                threading.Thread(
+                    target=self.notify_admin_new_submission,
+                    args=(row, attachment_rows),
+                    daemon=True,
+                ).start()
+            except RuntimeError as error:
+                self.log_error(
+                    "Could not start Admin notification for submission %s: %s",
+                    submission_id,
+                    error,
+                )
         self.send_json(201, response)
 
     def notify_admin_new_submission(self, submission, attachments):

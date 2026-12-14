@@ -223,8 +223,18 @@ function createEditForm(submission) {
         );
         if (attachmentIndex === -1) return;
         const [removedAttachment] = submission.attachments.splice(attachmentIndex, 1);
+        isSaving = true;
+        EventApp.mutateSubmissionsCache((submissions) => submissions.map((item) =>
+          item.id === submission.id
+            ? {
+                ...item,
+                attachments: (item.attachments || []).filter(
+                  (existing) => Number(existing.id) !== Number(removedAttachment.id)
+                )
+              }
+            : item
+        ));
         renderExistingAttachments();
-        removeButton.disabled = true;
         departmentStatus.textContent = `Removing ${attachment.name}...`;
         try {
           await EventApp.request(`/api/attachments/${Number(attachment.id)}`, {
@@ -240,6 +250,13 @@ function createEditForm(submission) {
           ) {
             submission.attachments.splice(attachmentIndex, 0, removedAttachment);
           }
+          EventApp.mutateSubmissionsCache((submissions) => submissions.map((item) =>
+            item.id === submission.id
+              ? { ...item, attachments: [...submission.attachments] }
+              : item
+          ));
+        } finally {
+          isSaving = false;
           renderExistingAttachments();
         }
       });
@@ -314,6 +331,9 @@ function createEditForm(submission) {
     };
     optimisticCorrections.set(submission.id, optimisticSubmission);
     departmentMutationVersion += 1;
+    EventApp.mutateSubmissionsCache((submissions) => submissions.map((item) =>
+      item.id === submission.id ? optimisticSubmission : item
+    ));
     renderDepartmentSubmissions(
       departmentSubmissions.map((item) =>
         item.id === submission.id ? optimisticSubmission : item
@@ -334,6 +354,9 @@ function createEditForm(submission) {
       renderSelectedFiles();
       optimisticCorrections.delete(submission.id);
       departmentMutationVersion += 1;
+      EventApp.mutateSubmissionsCache((submissions) => submissions.map((item) =>
+        item.id === submission.id ? result.submission : item
+      ));
       renderDepartmentSubmissions(
         departmentSubmissions.map((item) =>
           item.id === submission.id ? result.submission : item
@@ -343,6 +366,9 @@ function createEditForm(submission) {
     } catch (error) {
       optimisticCorrections.delete(submission.id);
       departmentMutationVersion += 1;
+      EventApp.mutateSubmissionsCache((submissions) => submissions.map((item) =>
+        item.id === submission.id ? submission : item
+      ));
       renderDepartmentSubmissions(
         departmentSubmissions.map((item) =>
           item.id === submission.id ? submission : item

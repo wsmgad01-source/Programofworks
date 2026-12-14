@@ -9,6 +9,15 @@
     pendingSubmissions: "portal-admin-pending-submissions-v1"
   };
   const inFlightGetRequests = new Map();
+  let submissionsCacheVersion = 0;
+  const prefetchedPages = new Map();
+  const PREFETCHABLE_PAGES = new Set([
+    "review.html",
+    "reviewed.html",
+    "department.html",
+    "calendar.html",
+    "index.html"
+  ]);
 
   class ApiError extends Error {
     constructor(message, status) {
@@ -108,6 +117,124 @@
     }
   }
 
+  function cacheRoleSubmissions(submissions) {
+    const approved = submissions.filter((submission) => submission.status === "Approved");
+    const pending = submissions.filter((submission) => submission.status === "Pending");
+    const declined = submissions.filter((submission) => submission.status === "Declined");
+    return {
+      [API_RESPONSE_CACHE_KEYS.approvedSubmissions]: JSON.stringify(approved),
+      [API_RESPONSE_CACHE_KEYS.pendingSubmissions]: JSON.stringify({
+        submissions: pending,
+        count: pending.length
+      }),
+      [API_RESPONSE_CACHE_KEYS.departmentStatus]: JSON.stringify({
+        submissions,
+        lists: { approved, pending, declined },
+        counts: {
+          approved: approved.length,
+          pending: pending.length,
+          declined: declined.length
+        }
+      })
+    };
+  }
+
+  function knownCachedSubmissions() {
+    const all = cachedRequest("/api/submissions")?.submissions;
+    if (all) return all;
+    const byId = new Map();
+    const add = (items) => {
+      if (Array.isArray(items)) {
+        items.forEach((submission) => byId.set(submission.id, submission));
+      }
+    };
+    try {
+      add(JSON.parse(sessionStorage.getItem(API_RESPONSE_CACHE_KEYS.approvedSubmissions) || "[]"));
+      add(JSON.parse(sessionStorage.getItem(API_RESPONSE_CACHE_KEYS.pendingSubmissions) || "{}").submissions);
+      add(JSON.parse(sessionStorage.getItem(API_RESPONSE_CACHE_KEYS.departmentStatus) || "{}").submissions);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    return Array.from(byId.values());
+  }
+
+  function writeCacheTransaction(entries) {
+    const previous = new Map();
+    try {
+      entries.forEach(([key]) => previous.set(key, sessionStorage.getItem(key)));
+      entries.forEach(([key, value]) => {
+        if (value === null) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, value);
+      });
+    } catch (error) {
+      previous.forEach((value, key) => {
+        try {
+          if (value === null) sessionStorage.removeItem(key);
+          else sessionStorage.setItem(key, value);
+        } catch (rollbackError) {
+          console.warn(`Could not restore ${key} after a cache update failure: ${rollbackError.message}`);
+        }
+      });
+      console.warn(`Could not update submission caches: ${error.message}`);
+    }
+  }
+
+  function mutateSubmissionsCache(updaterFn) {
+    if (typeof updaterFn !== "function") {
+      throw new TypeError("Submission cache updates require an updater function.");
+    }
+    const existing = knownCachedSubmissions();
+    const next = updaterFn(existing.slice());
+    if (!Array.isArray(next)) {
+      throw new TypeError("The submission cache updater must return an array.");
+    }
+    const previousById = new Map(existing.map((submission) => [submission.id, submission]));
+    const invalidatesCalendar = next.some((submission) => {
+      const previous = previousById.get(submission.id);
+      if (!previous) return submission.status === "Approved";
+      if (previous.status !== submission.status) {
+        return previous.status === "Approved" || submission.status === "Approved";
+      }
+      return submission.status === "Approved" &&
+        (
+          previous.date !== submission.date ||
+          previous.name !== submission.name ||
+          previous.type !== submission.type ||
+          previous.department !== submission.department
+        );
+    });
+
+    const entries = [
+      [API_RESPONSE_CACHE_KEYS["/api/submissions"], JSON.stringify({ submissions: next })],
+      ...Object.entries(cacheRoleSubmissions(next))
+    ];
+    if (invalidatesCalendar) entries.push([API_RESPONSE_CACHE_KEYS["/api/calendar"], null]);
+    writeCacheTransaction(entries);
+    const pendingCount = next.filter((submission) => submission.status === "Pending").length;
+    const approvedCount = next.filter((submission) => submission.status === "Approved").length;
+    const pendingCountElement = document.querySelector("#pending-count");
+    const approvedCountElement = document.querySelector("#approved-count");
+    const returnCountElement = document.querySelector("#return-count");
+    const pendingTabCount = document.querySelector("#pending-tab-count");
+    const approvedTabCount = document.querySelector("#approved-tab-count");
+    const declinedTabCount = document.querySelector("#declined-tab-count");
+    if (pendingCountElement) pendingCountElement.textContent = `${pendingCount} pending`;
+    if (approvedCountElement) approvedCountElement.textContent = String(approvedCount);
+    if (returnCountElement) returnCountElement.textContent = String(approvedCount);
+    if (pendingTabCount) pendingTabCount.textContent = String(pendingCount);
+    if (approvedTabCount) approvedTabCount.textContent = String(approvedCount);
+    if (declinedTabCount) {
+      declinedTabCount.textContent = String(
+        next.filter((submission) => submission.status === "Declined").length
+      );
+    }
+    submissionsCacheVersion += 1;
+    if (typeof window.EventApp?.refreshNotifications === "function") {
+      window.EventApp.refreshNotifications();
+    }
+    return next;
+  }
+
   window.addEventListener("storage", (event) => {
     if (event.key === SESSION_USER_CACHE_KEY) clearCachedApiResponses();
   });
@@ -131,6 +258,9 @@
   }
 
   async function performRequest(path, settings) {
+    const requestCacheVersion = path === "/api/submissions"
+      ? submissionsCacheVersion
+      : null;
     const headers = new Headers(settings.headers || {});
     if (settings.body !== undefined && !(settings.body instanceof FormData)) {
       headers.set("Content-Type", "application/json");
@@ -156,10 +286,12 @@
     }
     const method = (settings.method || "GET").toUpperCase();
     if (method === "GET" && API_RESPONSE_CACHE_KEYS[path]) {
-      try {
-        sessionStorage.setItem(API_RESPONSE_CACHE_KEYS[path], JSON.stringify(payload));
-      } catch (error) {
-        console.warn(`Could not cache ${path}: ${error.message}`);
+      if (path !== "/api/submissions" || requestCacheVersion === submissionsCacheVersion) {
+        try {
+          sessionStorage.setItem(API_RESPONSE_CACHE_KEYS[path], JSON.stringify(payload));
+        } catch (error) {
+          console.warn(`Could not cache ${path}: ${error.message}`);
+        }
       }
     }
     if (path === "/api/login") {
@@ -175,6 +307,59 @@
   function prefetch(path) {
     return request(path);
   }
+
+  function prefetchPage(path) {
+    if (!PREFETCHABLE_PAGES.has(path)) {
+      return Promise.reject(new Error("Page prefetch is not allowed for this path."));
+    }
+    if (!prefetchedPages.has(path)) {
+      const pending = fetch(path, {
+        credentials: "include",
+        cache: "force-cache"
+      }).then((response) => {
+        if (!response.ok) throw new Error(`Could not prefetch ${path} (${response.status}).`);
+        return response.arrayBuffer();
+      }).finally(() => prefetchedPages.delete(path));
+      prefetchedPages.set(path, pending);
+    }
+    return prefetchedPages.get(path);
+  }
+
+  function prefetchNavigationData(path, user) {
+    const apiPaths = [];
+    if (path === "calendar.html" || path === "index.html") {
+      apiPaths.push("/api/calendar", "/api/submissions");
+    } else if (
+      user?.role === "admin" &&
+      (path === "review.html" || path === "reviewed.html")
+    ) {
+      apiPaths.push("/api/submissions");
+    } else if (user?.role === "department" && path === "department.html") {
+      apiPaths.push("/api/submissions");
+    }
+    if (user?.role === "admin" && path === "index.html") {
+      apiPaths.push("/api/admin/departments");
+    }
+    apiPaths.forEach((apiPath) => {
+      prefetch(apiPath).catch((error) => {
+        console.warn(`Could not prefetch ${apiPath}: ${error.message}`);
+      });
+    });
+  }
+
+  function prefetchNavigation(event) {
+    const link = event.target.closest?.(".site-nav a[href], .header-actions a[href]");
+    if (!link) return;
+    const path = new URL(link.href, location.href).pathname.split("/").pop();
+    if (!PREFETCHABLE_PAGES.has(path)) return;
+    prefetchPage(path).catch((error) => {
+      console.warn(`Could not prefetch ${path}: ${error.message}`);
+    });
+    prefetchNavigationData(path, cachedSessionUser());
+  }
+
+  document.addEventListener("pointerenter", prefetchNavigation, true);
+  document.addEventListener("touchstart", prefetchNavigation, { capture: true, passive: true });
 
   async function session() {
     try {
@@ -403,6 +588,8 @@
   window.EventApp = {
     request,
     prefetch,
+    prefetchPage,
+    mutateSubmissionsCache,
     cachedRequest,
     cacheSubmissions,
     session,

@@ -3,6 +3,7 @@ const calendarDays = document.querySelector("#calendar-days");
 const calendarAgenda = document.querySelector("#calendar-agenda");
 const calendarStatus = document.querySelector("#data-status");
 let submissions = [];
+let eventsByMonth = new Map();
 let calendarRequestInProgress = false;
 let hasLoadedCalendar = false;
 const now = new Date();
@@ -23,6 +24,21 @@ function validCalendarSubmissions(submissions) {
     typeof submission.name === "string" &&
     typeof submission.department === "string"
   );
+}
+
+function indexCalendarSubmissions(items) {
+  const index = new Map();
+  items.forEach((submission) => {
+    const monthKey = submission.date.slice(0, 7);
+    if (!index.has(monthKey)) {
+      index.set(monthKey, { submissions: [], byDate: new Map() });
+    }
+    const month = index.get(monthKey);
+    month.submissions.push(submission);
+    if (!month.byDate.has(submission.date)) month.byDate.set(submission.date, []);
+    month.byDate.get(submission.date).push(submission);
+  });
+  return index;
 }
 
 function createCalendarEvent(submission, compact) {
@@ -53,12 +69,8 @@ function renderCalendar() {
   const year = visibleMonth.getFullYear();
   const month = visibleMonth.getMonth();
   const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
-  const monthEvents = submissions.filter((submission) => submission.date.startsWith(monthKey));
-  const eventsByDate = new Map();
-  monthEvents.forEach((submission) => {
-    if (!eventsByDate.has(submission.date)) eventsByDate.set(submission.date, []);
-    eventsByDate.get(submission.date).push(submission);
-  });
+  const monthData = eventsByMonth.get(monthKey) || { submissions: [], byDate: new Map() };
+  const monthEvents = monthData.submissions;
 
   monthLabel.textContent = visibleMonth.toLocaleDateString(undefined, {
     month: "long",
@@ -74,7 +86,7 @@ function renderCalendar() {
   for (let index = 0; index < cellCount; index += 1) {
     const date = new Date(year, month, index - firstDayOffset + 1);
     const key = dateKey(date);
-    const events = eventsByDate.get(key) || [];
+    const events = monthData.byDate.get(key) || [];
     const cell = document.createElement("article");
     cell.className = "calendar-day";
     if (date.getMonth() !== month) cell.classList.add("is-outside-month");
@@ -118,6 +130,7 @@ function renderCalendar() {
 const cachedCalendar = EventApp.cachedRequest("/api/calendar");
 if (cachedCalendar) {
   submissions = validCalendarSubmissions(cachedCalendar.submissions);
+  eventsByMonth = indexCalendarSubmissions(submissions);
   hasLoadedCalendar = true;
 }
 
@@ -144,7 +157,10 @@ async function loadCalendar() {
     const updatedSubmissions = validCalendarSubmissions(result.submissions);
     const changed = !hasLoadedCalendar ||
       JSON.stringify(updatedSubmissions) !== JSON.stringify(submissions);
-    submissions = updatedSubmissions;
+    if (changed) {
+      submissions = updatedSubmissions;
+      eventsByMonth = indexCalendarSubmissions(updatedSubmissions);
+    }
     hasLoadedCalendar = true;
     if (changed) renderCalendar();
     calendarStatus.textContent = "";
