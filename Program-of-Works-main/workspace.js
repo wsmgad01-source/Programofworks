@@ -57,10 +57,12 @@
     identityControls.className = "workspace-identity-controls";
     roleBadge = document.createElement("span");
     roleBadge.className = "workspace-role-badge";
+    roleBadge.hidden = true;
     identityControls.append(roleBadge);
 
     notificationDetails = document.createElement("details");
     notificationDetails.className = "workspace-notifications";
+    notificationDetails.hidden = true;
     notificationSummary = document.createElement("summary");
     notificationSummary.innerHTML =
       '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M15 7a5 5 0 0 0-10 0c0 6-2 6-2 8h14c0-2-2-2-2-8M8 18h4"/></svg>';
@@ -86,13 +88,10 @@
     const headerActions = document.querySelector(".dashboard-header .header-actions");
     if (footer) {
       buildNotificationControls(footer);
+      identityControls.hidden = true;
       const logoutButton = footer.querySelector(".site-logout");
       if (logoutButton) {
         footer.insertBefore(identityControls, logoutButton);
-      }
-      if (document.body.dataset.page === "calendar") {
-        const pageLead = document.querySelector(".page-lead > div");
-        if (pageLead) pageLead.append(roleBadge);
       }
       return;
     }
@@ -257,22 +256,7 @@
     activeUser = user;
     if (changedUser) lastNotificationSnapshot = null;
     ensureHeaderControls();
-    if (!roleBadge) return;
-    const savedUser = EventApp.cachedSessionUser();
-    const savedDepartment = savedUser?.username === user.username
-      ? savedUser.department
-      : null;
-    const department = typeof user.department === "string" && user.department.trim()
-      ? user.department.trim()
-      : typeof savedDepartment === "string" && savedDepartment.trim()
-        ? savedDepartment.trim()
-        : "";
-    roleBadge.textContent = user.role === "admin"
-      ? "Reviewer / Admin"
-      : department
-        ? `DEPARTMENT / ${department}`
-        : "DEPARTMENT";
-    notificationDetails.hidden = false;
+    if (!notificationDetails) return;
     if (changedUser) loadCachedNotifications();
     refreshNotifications();
   }
