@@ -79,6 +79,7 @@ DEPARTMENTS = {
     "HPDO",
     "MITO",
     "OMM",
+    "OMM DEPARTMENT",
     "MTLVESDC",
     "MPDO",
     "PESO",

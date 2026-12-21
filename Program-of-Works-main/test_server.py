@@ -1440,6 +1440,7 @@ class ApplicationAPITests(unittest.TestCase):
             "HPDO",
             "MITO",
             "OMM",
+            "OMM DEPARTMENT",
             "MTLVESDC",
             "MPDO",
             "PESO",
