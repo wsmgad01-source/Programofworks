@@ -1435,6 +1435,8 @@ class ApplicationAPITests(unittest.TestCase):
             "MSWDO",
             "MHO",
             "MGADO",
+            "Procurement",
+            "Budget",
             "HPDO",
             "MITO",
             "OMM",

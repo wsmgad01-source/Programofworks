@@ -74,6 +74,8 @@ DEPARTMENTS = {
     "MSWDO",
     "MHO",
     "MGADO",
+    "Procurement",
+    "Budget",
     "HPDO",
     "MITO",
     "OMM",
