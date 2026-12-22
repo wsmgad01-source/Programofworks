@@ -11,7 +11,10 @@ TABLE_COLUMNS = {
     "sessions": "token_hash, username, expires_at",
     "submissions": (
         "id, owner_username, department, type, name, event_date, status, "
-        "admin_comment, created_at, updated_at"
+        "admin_comment, current_stage, last_remarks, created_at, updated_at"
+    ),
+    "approval_logs": (
+        "id, submission_id, department, action, remarks, acted_by, created_at"
     ),
     "submission_attachments": (
         "id, submission_id, storage_name, original_name, mime_type, size, created_at"

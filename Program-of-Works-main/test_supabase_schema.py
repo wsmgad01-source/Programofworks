@@ -84,10 +84,14 @@ class SupabaseSchemaTests(unittest.TestCase):
                 "sessions",
                 "submissions",
                 "submission_attachments",
+                "approval_logs",
                 "password_reset_tokens",
                 "password_reset_throttle",
             ],
         )
+        self.assertIn("current_stage TEXT NOT NULL DEFAULT 'procurement'", schema)
+        self.assertIn("last_remarks TEXT NOT NULL DEFAULT ''", schema)
+        self.assertIn("action TEXT NOT NULL CHECK (action IN ('approved', 'declined'))", schema)
         self.assertIn("salt BYTEA NOT NULL", schema)
         self.assertIn("password_hash BYTEA NOT NULL", schema)
         self.assertIn("REFERENCES submissions(id) ON DELETE CASCADE", schema)

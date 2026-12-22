@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d3327">
   <title>Calendar | Program of Works</title>
-  <link rel="stylesheet" href="review.css?v=remove-notification-ui-v1">
-  <script src="api.js?v=instant-cache-prefetch-v1" defer></script>
-  <script src="workspace.js?v=session-sync-v1" defer></script>
+  <link rel="stylesheet" href="review.css?v=stage-calendar-context-v1">
+  <script src="api.js?v=stage-calendar-context-v1" defer></script>
+  <script src="workspace.js?v=shared-review-dashboard-v1" defer></script>
   <script src="portal.js?v=instant-cache-v1" defer></script>
-  <script src="calendar.js?v=indexed-calendar-compare-v1" defer></script>
+  <script src="calendar.js?v=stage-calendar-context-v1" defer></script>
 </head>
-<body data-page="calendar">
+<body data-page="calendar" data-required-role="authenticated">
   <header class="site-header">
     <div class="site-header-inner">
       <div class="site-sidebar-brand">
@@ -30,7 +30,7 @@
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 2.5h7l4 4v11H5z"/><path d="M12 2.5v4h4M8 10h5M8 13h5"/></svg>
           <span>Program of Works</span>
         </a>
-        <a id="add-program-link" href="index.html#dashboard" hidden>
+        <a id="add-program-link" data-add-program-link href="index.html#dashboard" hidden>
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v8M6 10h8"/></svg>
           <span>Add a program</span>
         </a>
@@ -54,9 +54,9 @@
   <main class="site-width site-main">
     <section class="page-lead">
       <div>
-        <span class="site-eyebrow">Admin workspace</span>
+        <span class="site-eyebrow" id="calendar-eyebrow">Program of Works workspace</span>
         <h1>Calendar</h1>
-        <p>Browse approved programs from all departments.</p>
+        <p id="calendar-intro">Browse approved programs.</p>
       </div>
     </section>
     <section class="site-content calendar-content" aria-label="Programs and events calendar">

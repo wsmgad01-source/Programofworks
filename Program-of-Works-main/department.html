@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d3327">
   <title>Program of Works</title>
-  <link rel="stylesheet" href="review.css?v=remove-notification-ui-v1">
-  <script src="api.js?v=instant-cache-prefetch-v1" defer></script>
-  <script src="workspace.js?v=session-sync-v1" defer></script>
-  <script src="department.js?v=incremental-department-render-v1" defer></script>
+  <link rel="stylesheet" href="review.css?v=stage-department-sidebar-v1">
+  <script src="api.js?v=stage-department-sidebar-v1" defer></script>
+  <script src="workspace.js?v=shared-review-dashboard-v1" defer></script>
+  <script src="department.js?v=stage-department-sidebar-v1" defer></script>
 </head>
 <body data-page="department" data-required-role="department">
   <header class="site-header">
@@ -21,7 +21,11 @@
         <span class="site-brand-copy"><strong>Program of Works</strong></span>
       </div>
       <nav class="site-nav" aria-label="Department program pages">
-        <a href="index.html#dashboard">
+        <a id="stage-review-link" href="review.html" hidden>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="3" width="5" height="5" rx="1"/><rect x="3" y="12" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/></svg>
+          <span>Review Queue</span>
+        </a>
+        <a data-add-program-link href="index.html#dashboard">
           <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v8M6 10h8"/></svg>
           <span>Add a program</span>
         </a>
@@ -45,16 +49,20 @@
   <main class="site-width site-main">
     <section class="page-lead">
       <div>
-        <span class="site-eyebrow">Department submissions</span>
-        <h1>Program of Works</h1>
-        <p>View your department's submissions, review decisions, and correction requests.</p>
+        <span class="site-eyebrow" id="department-eyebrow">Department submissions</span>
+        <h1 id="department-title">Program of Works</h1>
+        <p id="department-intro">View your department's submissions, review decisions, and correction requests.</p>
       </div>
       <div class="pending-summary">
-        <span>Department</span>
-        <strong class="status-badge" id="current-department"></strong>
+        <span id="department-status-label">Department</span>
+        <strong class="status-badge" id="department-status-badge"></strong>
       </div>
     </section>
     <section class="site-content" aria-label="Department programs and events">
+      <div class="section-title">
+        <h2 id="department-section-title">Your department's submissions</h2>
+        <p id="department-section-subtitle">Track approval progress, decisions, and correction requests.</p>
+      </div>
       <div class="department-status-tabs" role="tablist" aria-label="Submission status">
         <button class="status-heading-button" type="button" role="tab" id="approved-tab" data-status-section="approved-list" aria-controls="approved-list" aria-selected="false" tabindex="-1">
           Approved <span class="status-tab-count" id="approved-tab-count"></span>

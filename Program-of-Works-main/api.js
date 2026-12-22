@@ -443,9 +443,11 @@
     if (path === "calendar.html" || path === "index.html") {
       apiPaths.push("/api/calendar", "/api/submissions");
     } else if (
-      user?.role === "admin" &&
-      (path === "review.html" || path === "reviewed.html")
+      path === "review.html" &&
+      (user?.role === "admin" || EventApp.approvalStageForUser(user))
     ) {
+      apiPaths.push("/api/submissions");
+    } else if (user?.role === "admin" && path === "reviewed.html") {
       apiPaths.push("/api/submissions");
     } else if (user?.role === "department" && path === "department.html") {
       apiPaths.push("/api/submissions");
@@ -499,12 +501,17 @@
 
   async function requireRole(role) {
     const user = await session();
-    if (!user || (role && user.role !== role)) {
+    const hasRequiredRole = role === "reviewer"
+      ? user?.role === "admin" || Boolean(EventApp.approvalStageForUser(user))
+      : role === "authenticated"
+        ? Boolean(user)
+        : !role || user?.role === role;
+    if (!user || !hasRequiredRole) {
       if (user) {
         sessionStorage.setItem(
           "portal-message",
-          role === "admin"
-            ? "Only the admin account can review or view all departments' decisions."
+          role === "admin" || role === "reviewer"
+            ? "This page is only available to Admin and approval-stage reviewers."
             : "This page is only available to department accounts."
         );
       }

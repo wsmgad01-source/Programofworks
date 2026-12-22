@@ -975,7 +975,7 @@
     <section class="view" id="dashboard-view" hidden>
       <div class="dashboard-header">
         <div class="header-actions">
-          <a class="secondary-button is-current" id="add-program-home-link" href="#program-form">Add a program</a>
+          <a class="secondary-button is-current" id="add-program-home-link" data-add-program-link href="#program-form">Add a program</a>
           <a class="secondary-button" id="admin-review-link" href="review.html" hidden>Admin review</a>
           <a class="secondary-button" id="reviewed-link" href="reviewed.html" hidden>Program of Works</a>
           <a class="secondary-button" id="department-status-link" href="department.html" hidden>Program of Works</a>
@@ -1022,9 +1022,9 @@
     <p class="status" id="data-status" role="status" aria-live="polite"></p>
   </main>
   </div>
-  <script src="api.js?v=instant-cache-prefetch-v1" defer></script>
-  <script src="workspace.js?v=session-sync-v1" defer></script>
-  <script src="home.js?v=instant-submission-v1" defer></script>
+  <script src="api.js?v=shared-review-dashboard-v1" defer></script>
+  <script src="workspace.js?v=shared-review-dashboard-v1" defer></script>
+  <script src="home.js?v=shared-review-dashboard-v1" defer></script>
   <script>
     const signInScene = document.getElementById("portal-shell");
     const hasReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

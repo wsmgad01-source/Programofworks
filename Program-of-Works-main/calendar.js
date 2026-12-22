@@ -146,13 +146,6 @@ function renderCalendar() {
   });
 }
 
-const cachedCalendar = EventApp.cachedRequest("/api/calendar");
-if (cachedCalendar) {
-  submissions = validCalendarSubmissions(cachedCalendar.submissions);
-  eventsByMonth = indexCalendarSubmissions(submissions);
-  hasLoadedCalendar = true;
-}
-
 document.querySelector("#previous-month").addEventListener("click", () => {
   visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1);
   renderCalendar();
@@ -162,8 +155,6 @@ document.querySelector("#next-month").addEventListener("click", () => {
   visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1);
   renderCalendar();
 });
-
-renderCalendar();
 
 async function loadCalendar() {
   if (calendarRequestInProgress || document.visibilityState === "hidden") return;
@@ -190,8 +181,61 @@ async function loadCalendar() {
   }
 }
 
-loadCalendar();
-window.setInterval(loadCalendar, 15000);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") loadCalendar();
-});
+function configureCalendarWorkspace(user) {
+  const stage = EventApp.approvalStageForUser(user);
+  const stageName = stage === "omm"
+    ? "OMM"
+    : stage
+      ? stage[0].toUpperCase() + stage.slice(1)
+      : null;
+  const workspaceName = stageName || (
+    user.role === "admin" ? "Admin" : user.department
+  );
+  const isAdmin = user.role === "admin";
+  const reviewLink = document.querySelector("#admin-review-link");
+  const reviewedLink = document.querySelector("#reviewed-link");
+  const addProgramLink = document.querySelector("#add-program-link");
+  const departmentLink = document.querySelector("#department-status-link");
+
+  reviewLink.hidden = !isAdmin && !stage;
+  reviewedLink.hidden = !isAdmin;
+  departmentLink.hidden = isAdmin;
+  EventApp.setWorkspaceUser(user);
+
+  if (stage) {
+    reviewedLink.hidden = true;
+    departmentLink.href = "department.html";
+    addProgramLink.hidden = true;
+  }
+
+  document.querySelector("#calendar-eyebrow").textContent =
+    `${workspaceName} workspace`;
+  document.querySelector("#calendar-intro").textContent = stage
+    ? `Browse approved programs while staying in the ${stageName} workspace.`
+    : "Browse approved programs from all departments.";
+  document.title = `Calendar | ${workspaceName} Workspace`;
+}
+
+EventApp.requireRole("authenticated")
+  .then((user) => {
+    if (!user) return;
+    configureCalendarWorkspace(user);
+    document.body.classList.add("role-verified");
+
+    const cachedCalendar = EventApp.cachedRequest("/api/calendar");
+    if (cachedCalendar) {
+      submissions = validCalendarSubmissions(cachedCalendar.submissions);
+      eventsByMonth = indexCalendarSubmissions(submissions);
+      hasLoadedCalendar = true;
+    }
+
+    renderCalendar();
+    loadCalendar();
+    window.setInterval(loadCalendar, 15000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") loadCalendar();
+    });
+  })
+  .catch((error) => {
+    calendarStatus.textContent = `Could not verify your sign-in: ${error.message}`;
+  });

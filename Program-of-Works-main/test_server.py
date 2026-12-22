@@ -236,7 +236,166 @@ class ApplicationAPITests(unittest.TestCase):
             {"type": "Program", "name": name, "date": "2026-12-10"},
         )
         self.assertEqual(status, 201)
+        with server.database() as connection:
+            connection.execute(
+                "UPDATE submissions SET current_stage = 'admin' WHERE id = ?",
+                (result["submission"]["id"],),
+            )
+        result["submission"]["current_stage"] = "admin"
         return result["submission"]
+
+    def set_submission_stage(self, submission_id, stage="admin"):
+        with server.database() as connection:
+            connection.execute(
+                "UPDATE submissions SET current_stage = ? WHERE id = ?",
+                (stage, submission_id),
+            )
+
+    def test_submissions_advance_through_approval_stages_and_record_history(self):
+        status, created = self.request(
+            self.mho,
+            "/api/submissions",
+            "POST",
+            {"type": "Program", "name": "Staged project", "date": "2026-12-10"},
+        )
+        self.assertEqual(status, 201)
+        submission_id = created["submission"]["id"]
+        self.assertEqual(created["submission"]["current_stage"], "procurement")
+        self.assertFalse(created["submission"]["can_review"])
+
+        for stage, department, next_stage in (
+            ("procurement", "PROCUREMENT", "budget"),
+            ("budget", "BUDGET", "omm"),
+            ("omm", "OMM", "admin"),
+        ):
+            username = f"{stage}-reviewer"
+            server.create_user(username, department, "review-pass-123", "department")
+            reviewer = self.client()
+            self.login(reviewer, username, "review-pass-123")
+            status, queue = self.request(reviewer, "/api/submissions")
+            self.assertEqual(status, 200)
+            queued = next(
+                item for item in queue["submissions"] if item["id"] == submission_id
+            )
+            self.assertTrue(queued["can_review"])
+            status, result = self.request(
+                reviewer,
+                f"/api/submissions/{submission_id}/review",
+                "POST",
+                {"status": "Approved", "comment": f"{stage} checked."},
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(result["submission"]["status"], "Pending")
+            self.assertEqual(result["submission"]["current_stage"], next_stage)
+            self.assertFalse(result["submission"]["can_review"])
+            self.assertEqual(result["submission"]["approval_history"][-1]["action"], "approved")
+
+        status, final = self.request(
+            self.admin,
+            f"/api/submissions/{submission_id}/review",
+            "POST",
+            {"status": "Approved", "comment": "Final approval."},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(final["submission"]["status"], "Approved")
+        self.assertEqual(final["submission"]["current_stage"], "completed")
+        self.assertEqual(len(final["submission"]["approval_history"]), 4)
+        with server.database() as connection:
+            log_count = connection.execute(
+                "SELECT COUNT(*) AS count FROM approval_logs WHERE submission_id = ?",
+                (submission_id,),
+            ).fetchone()["count"]
+        self.assertEqual(log_count, 4)
+
+    def test_stage_reviewer_cannot_review_own_department_submission(self):
+        server.create_user(
+            "procurement-reviewer", "PROCUREMENT", "review-pass-123", "department"
+        )
+        reviewer = self.client()
+        self.login(reviewer, "procurement-reviewer", "review-pass-123")
+        submission = self.create_submission(self.mho, "Own department plan")
+        self.set_submission_stage(submission["id"], "procurement")
+        with server.database() as connection:
+            connection.execute(
+                """
+                UPDATE submissions
+                SET owner_username = ?, department = ?
+                WHERE id = ?
+                """,
+                ("procurement-reviewer", "PROCUREMENT", submission["id"]),
+            )
+        status, _ = self.request(
+            reviewer,
+            f"/api/submissions/{submission['id']}/review",
+            "POST",
+            {"status": "Approved", "comment": ""},
+        )
+        self.assertEqual(status, 403)
+
+    def test_process_submission_action_rejects_unknown_action_without_logging(self):
+        submission = self.create_submission(self.mho)
+        with server.database() as connection:
+            with self.assertRaisesRegex(server.APIError, "Choose approve or decline"):
+                server.process_submission_action(
+                    connection,
+                    submission["id"],
+                    {"role": "admin", "department": None, "username": "admin"},
+                    "skip",
+                )
+            count = connection.execute(
+                "SELECT COUNT(*) AS count FROM approval_logs WHERE submission_id = ?",
+                (submission["id"],),
+            ).fetchone()["count"]
+        self.assertEqual(count, 0)
+
+    def test_admin_cannot_skip_department_approval_stages(self):
+        status, created = self.request(
+            self.mho,
+            "/api/submissions",
+            "POST",
+            {"type": "Program", "name": "Stage gate", "date": "2026-12-10"},
+        )
+        self.assertEqual(status, 201)
+        status, _ = self.request(
+            self.admin,
+            f"/api/submissions/{created['submission']['id']}/review",
+            "POST",
+            {"status": "Approved", "comment": ""},
+        )
+        self.assertEqual(status, 403)
+
+    def test_stage_decline_resubmits_from_procurement_and_keeps_history(self):
+        status, created = self.request(
+            self.mho,
+            "/api/submissions",
+            "POST",
+            {"type": "Program", "name": "Needs revision", "date": "2026-12-10"},
+        )
+        self.assertEqual(status, 201)
+        server.create_user(
+            "procurement-reviewer", "PROCUREMENT", "review-pass-123", "department"
+        )
+        reviewer = self.client()
+        self.login(reviewer, "procurement-reviewer", "review-pass-123")
+        status, declined = self.request(
+            reviewer,
+            f"/api/submissions/{created['submission']['id']}/review",
+            "POST",
+            {"status": "Declined", "comment": "Revise the estimate."},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(declined["submission"]["status"], "Declined")
+        self.assertEqual(declined["submission"]["last_remarks"], "Revise the estimate.")
+        status, corrected = self.request(
+            self.mho,
+            f"/api/submissions/{created['submission']['id']}/correction",
+            "POST",
+            {"type": "Program", "name": "Revised estimate", "date": "2026-12-11"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(corrected["submission"]["status"], "Pending")
+        self.assertEqual(corrected["submission"]["current_stage"], "procurement")
+        self.assertEqual(corrected["submission"]["approval_history"][0]["action"], "declined")
 
     def test_all_submission_types_are_accepted_and_legacy_types_are_rejected(self):
         for submission_type in server.SUBMISSION_TYPES:
@@ -265,6 +424,34 @@ class ApplicationAPITests(unittest.TestCase):
                 },
             )
             self.assertEqual(status, 400)
+
+    def test_procurement_budget_and_omm_accounts_cannot_submit(self):
+        for department in ("PROCUREMENT", "BUDGET", "OMM", "OMM DEPARTMENT"):
+            with self.subTest(department=department):
+                username = department.lower().replace(" ", "-") + "-submitter"
+                server.create_user(
+                    username, department, "department-pass-123", "department"
+                )
+                client = self.client()
+                self.login(client, username, "department-pass-123")
+                status, result = self.request(
+                    client,
+                    "/api/submissions",
+                    "POST",
+                    {
+                        "type": "Program",
+                        "name": "Restricted submission",
+                        "date": "2026-12-10",
+                    },
+                )
+                self.assertEqual(status, 403)
+                self.assertIn("cannot submit", result["error"])
+                with server.database() as connection:
+                    created_count = connection.execute(
+                        "SELECT COUNT(*) AS count FROM submissions WHERE owner_username = ?",
+                        (username,),
+                    ).fetchone()["count"]
+                self.assertEqual(created_count, 0)
 
     def test_submission_responses_expose_update_timestamps_for_read_receipts(self):
         submission = self.create_submission(self.mho)
@@ -833,6 +1020,7 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         submission = result["submission"]
+        self.set_submission_stage(submission["id"])
         notification_sent = threading.Event()
         with patch("server.send_submission_decision_email") as send_email:
             send_email.side_effect = lambda *args: notification_sent.set()
@@ -913,13 +1101,13 @@ class ApplicationAPITests(unittest.TestCase):
                 "Approved",
                 False,
                 "Program of Works approved: Bridge repair",
-                "has been approved by the administrator.",
+                "has been approved by the review team.",
             ),
             (
                 "Declined",
                 False,
                 "Program of Works declined: Bridge repair",
-                "has been declined by the administrator.",
+                "has been declined by the review team.",
             ),
             (
                 "Declined",
@@ -1230,6 +1418,7 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         submission = json.loads(body)["submission"]
+        self.set_submission_stage(submission["id"])
         attachment_id = submission["attachments"][0]["id"]
         self.request(
             self.admin,
@@ -1267,6 +1456,7 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         submission = json.loads(body)["submission"]
+        self.set_submission_stage(submission["id"])
         original_attachment_id = submission["attachments"][0]["id"]
         self.request(
             self.admin,
@@ -1312,6 +1502,7 @@ class ApplicationAPITests(unittest.TestCase):
             },
         )
         submission = result["submission"]
+        self.set_submission_stage(submission["id"])
         self.request(
             self.admin,
             f"/api/submissions/{submission['id']}/review",
@@ -1430,7 +1621,7 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertEqual(response.read(), content)
         self.assertIn("attachment;", response.headers["Content-Disposition"])
 
-    def test_all_listed_departments_can_submit_attachments(self):
+    def test_department_attachment_submissions_respect_stage_account_restrictions(self):
         departments = [
             "MSWDO",
             "MHO",
@@ -1475,6 +1666,10 @@ class ApplicationAPITests(unittest.TestCase):
                 },
                 [(f"{department}.pdf", content)],
             )
+            if department.strip().casefold() in server.SUBMISSION_RESTRICTED_DEPARTMENTS:
+                self.assertEqual(status, 403, department)
+                self.assertIn(b"cannot submit", body.lower(), department)
+                continue
             self.assertEqual(status, 201, department)
             submission = json.loads(body)["submission"]
             self.assertEqual(submission["department"], department)

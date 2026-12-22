@@ -9,8 +9,44 @@ let lastDepartmentSnapshot = null;
 let departmentMutationVersion = 0;
 let optimisticCorrections = new Map();
 let departmentSubmissions = [];
+let currentDepartmentUser = EventApp.cachedSessionUser();
+let currentDepartmentStage = EventApp.approvalStageForUser(currentDepartmentUser);
 
 EventApp.bindLogout(departmentStatus);
+
+function configureDepartmentDashboard(user) {
+  const stage = EventApp.approvalStageForUser(user);
+  currentDepartmentStage = stage;
+  if (!stage) return;
+
+  const stageName = stage === "omm"
+    ? "OMM"
+    : stage[0].toUpperCase() + stage.slice(1);
+
+  document.body.classList.add("stage-review-dashboard");
+  const reviewLink = document.querySelector("#stage-review-link");
+  reviewLink.hidden = false;
+  reviewLink.href = "review.html";
+  document.querySelector("#department-eyebrow").textContent =
+    `${stageName} workspace`;
+  document.querySelector("#department-title").textContent =
+    `${stageName} Department`;
+  document.querySelector("#department-intro").textContent =
+    `Review submissions currently assigned to the ${stageName} approval stage.`;
+  document.querySelector("#department-status-label").textContent =
+    "Awaiting review";
+  document.querySelector("#department-status-badge").textContent =
+    "0 pending";
+  document.querySelector("#department-section-title").textContent =
+    "Pending submissions";
+  document.querySelector("#department-section-subtitle").textContent =
+    "Review submissions assigned to this department.";
+  document.querySelector(".department-status-tabs")?.setAttribute("hidden", "");
+  document.querySelectorAll(".department-status-grid > .status-section").forEach((section) => {
+    const pendingSection = section.querySelector("#pending-list");
+    section.hidden = !pendingSection;
+  });
+}
 
 function getDepartmentStatusLists(submissions) {
   const lists = { approved: [], pending: [], declined: [] };
@@ -451,12 +487,20 @@ function createSubmissionCard(submission) {
   const date = document.createElement("div");
   date.className = "entry-department";
   date.textContent = `Date: ${EventApp.formatDate(submission.date)}`;
+  const stage = document.createElement("div");
+  stage.className = "entry-department";
+  const stageName = submission.current_stage === "completed"
+    ? "Completed"
+    : submission.current_stage
+      ? submission.current_stage[0].toUpperCase() + submission.current_stage.slice(1)
+      : "Procurement";
+  stage.textContent = `Approval stage: ${stageName}`;
   const status = document.createElement("span");
   status.className = "status-badge";
   if (submission.status === "Approved") status.classList.add("approved");
   if (submission.status === "Declined") status.classList.add("declined");
   status.textContent = submission.status;
-  details.append(name, date, status);
+  details.append(name, date, stage, status);
   item.append(kind, details);
   const attachments = EventApp.createAttachmentLinks(submission.attachments);
   if (attachments) item.append(attachments);
@@ -464,8 +508,25 @@ function createSubmissionCard(submission) {
   if (submission.comment) {
     const comment = document.createElement("div");
     comment.className = "review-comment";
-    comment.textContent = `Admin feedback: ${submission.comment}`;
+    comment.textContent = `Review remarks: ${submission.comment}`;
     item.append(comment);
+  }
+  if (submission.approval_history?.length) {
+    const history = document.createElement("div");
+    history.className = "review-comment";
+    history.textContent = `Approval history: ${submission.approval_history.map((entry) => {
+      const department = entry.department[0].toUpperCase() + entry.department.slice(1);
+      const remarks = entry.remarks ? ` — ${entry.remarks}` : "";
+      return `${department} ${entry.action}${remarks}`;
+    }).join("; ")}`;
+    item.append(history);
+  }
+  if (currentDepartmentStage && submission.status === "Pending") {
+    const reviewLink = document.createElement("a");
+    reviewLink.className = "secondary-button";
+    reviewLink.href = `review.html#submission-${submission.id}`;
+    reviewLink.textContent = "Open in review queue";
+    item.append(reviewLink);
   }
   if (submission.status === "Declined") {
     const editButton = document.createElement("button");
@@ -560,22 +621,42 @@ function renderDepartmentSubmissions(submissions) {
   const visibleSubmissions = submissions.map((submission) =>
     optimisticCorrections.get(submission.id) || submission
   );
-  const snapshot = JSON.stringify(visibleSubmissions);
+  const stage = currentDepartmentStage ||
+    EventApp.approvalStageForUser(currentDepartmentUser);
+  const departmentItems = stage
+    ? visibleSubmissions.filter((submission) =>
+        submission.status === "Pending" && submission.can_review
+      )
+    : currentDepartmentUser?.department
+      ? visibleSubmissions.filter((submission) =>
+          submission.department?.trim().toLowerCase() ===
+          currentDepartmentUser.department.trim().toLowerCase()
+        )
+      : visibleSubmissions;
+  const snapshot = JSON.stringify(departmentItems);
   if (snapshot === lastDepartmentSnapshot) {
     focusSubmissionFromHash();
     return;
   }
   lastDepartmentSnapshot = snapshot;
-  departmentSubmissions = visibleSubmissions;
-  EventApp.cacheSubmissions(visibleSubmissions);
-  cacheDepartmentStatusViews(visibleSubmissions);
-  const { pending, approved, declined } = getDepartmentStatusLists(visibleSubmissions);
-  renderDepartmentList(pendingList, pending, "No pending submissions.");
+  departmentSubmissions = departmentItems;
+  EventApp.cacheSubmissions(departmentItems);
+  cacheDepartmentStatusViews(departmentItems);
+  const { pending, approved, declined } = getDepartmentStatusLists(departmentItems);
+  renderDepartmentList(
+    pendingList,
+    pending,
+    stage ? "No submissions are awaiting your review." : "No pending submissions."
+  );
   renderDepartmentList(approvedList, approved, "No approved submissions.");
   renderDepartmentList(declinedList, declined, "No declined submissions.");
   document.querySelector("#pending-tab-count").textContent = String(pending.length);
   document.querySelector("#approved-tab-count").textContent = String(approved.length);
   document.querySelector("#declined-tab-count").textContent = String(declined.length);
+  if (stage) {
+    document.querySelector("#department-status-badge").textContent =
+      `${pending.length} pending`;
+  }
   focusSubmissionFromHash();
 }
 
@@ -599,7 +680,11 @@ function focusSubmissionFromHash() {
 const cachedUser = EventApp.cachedSessionUser();
 if (cachedUser?.role === "department") {
   document.body.classList.add("role-verified");
-  document.querySelector("#current-department").textContent = cachedUser.department;
+  configureDepartmentDashboard(cachedUser);
+  document.querySelector("#department-status-badge").textContent =
+    EventApp.approvalStageForUser(cachedUser)
+      ? "0 pending"
+      : cachedUser.department;
   const cachedSubmissions = EventApp.cachedRequest("/api/submissions");
   if (cachedSubmissions) {
     renderDepartmentSubmissions(cachedSubmissions.submissions);
@@ -614,9 +699,14 @@ if (cachedUser?.role !== "admin") loadDepartmentSubmissions();
 EventApp.requireRole("department")
   .then((user) => {
     if (!user) return;
+    currentDepartmentUser = user;
     document.body.classList.add("role-verified");
     EventApp.setWorkspaceUser(user);
-    document.querySelector("#current-department").textContent = user.department;
+    configureDepartmentDashboard(user);
+    if (!EventApp.approvalStageForUser(user)) {
+      document.querySelector("#department-status-badge").textContent =
+        user.department;
+    }
     if (lastDepartmentSnapshot === null) loadDepartmentSubmissions();
     window.setInterval(loadDepartmentSubmissions, 15000);
   })

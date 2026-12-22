@@ -105,13 +105,22 @@ function showDashboard(user) {
     window.location.replace("review.html");
     return;
   }
+  if (EventApp.approvalStageForUser(user)) {
+    window.location.replace("review.html");
+    return;
+  }
 
   const isAdmin = user.role === "admin";
   document.querySelector("#current-department").textContent = user.department || "Administrator";
   document.querySelector("#admin-review-link").hidden = !isAdmin;
   document.querySelector("#reviewed-link").hidden = !isAdmin;
   document.querySelector("#department-status-link").hidden = isAdmin;
-  document.querySelector("#program-form").hidden = isAdmin;
+  const department = (user.department || "").trim().toLowerCase();
+  const canDepartmentSubmit = user.role === "department" &&
+    !EventApp.approvalStageForUser(user);
+  document.querySelector("#program-form").hidden = !canDepartmentSubmit;
+  document.querySelector("#add-program-home-link").hidden =
+    user.role === "department" && !canDepartmentSubmit;
   document.querySelector("#admin-dashboard").hidden = !isAdmin;
   document.querySelector("#admin-email").value = isAdmin ? user.email || "" : "";
   document.querySelector("#logout-button").hidden = false;

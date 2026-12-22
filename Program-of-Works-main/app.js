@@ -8,7 +8,7 @@ const returnProgramSelect = document.querySelector("#return-submission");
 const approvedTab = document.querySelector("#approved-tab");
 const returnTab = document.querySelector("#return-tab");
 const APPROVED_SUBMISSIONS_CACHE_KEY = "portal-approved-submissions-v1";
-const PENDING_SUBMISSIONS_CACHE_KEY = "portal-admin-pending-submissions-v1";
+const PENDING_SUBMISSIONS_CACHE_KEY = "portal-review-pending-submissions-v2";
 let currentSubmissions = [];
 let lastSubmissionsSnapshot = null;
 let refreshInProgress = false;
@@ -64,7 +64,10 @@ function getCachedPendingSubmissions() {
     if (
       cached &&
       Array.isArray(cached.submissions) &&
-      cached.submissions.every((submission) => submission?.status === "Pending") &&
+      cached.submissions.every(
+        (submission) =>
+          submission?.status === "Pending" && submission.can_review === true
+      ) &&
       cached.count === cached.submissions.length
     ) return cached;
   } catch (error) {
@@ -75,7 +78,9 @@ function getCachedPendingSubmissions() {
 }
 
 function cachePendingSubmissions(submissions) {
-  const pending = submissions.filter((submission) => submission.status === "Pending");
+  const pending = submissions.filter(
+    (submission) => submission.status === "Pending" && submission.can_review
+  );
   try {
     sessionStorage.setItem(
       PENDING_SUBMISSIONS_CACHE_KEY,
@@ -88,8 +93,27 @@ function cachePendingSubmissions(submissions) {
 
 function renderPendingSubmissions(pending) {
   document.querySelector("#pending-count").textContent = `${pending.length} pending`;
-  renderList(reviewList, pending, true, "No pending programs or events from any department.");
+  renderList(reviewList, pending, true, "No submissions are awaiting your review.");
   focusSubmissionFromHash();
+}
+
+function configureReviewDashboard(user) {
+  const approvalStage = EventApp.approvalStageForUser(user);
+  if (!approvalStage) return;
+  const stageName = approvalStage === "omm"
+    ? "OMM"
+    : approvalStage[0].toUpperCase() + approvalStage.slice(1);
+  document.querySelector("#review-eyebrow").textContent = `${stageName} workspace`;
+  document.querySelector("#review-title").textContent = `${stageName} Review Queue`;
+  document.querySelector("#review-intro").textContent =
+    `Review submissions currently assigned to the ${stageName} stage.`;
+  document.querySelector("#review-guidance").textContent =
+    "Approve submissions to send them to the next stage, or decline them with correction remarks.";
+  document.querySelector("#reviewed-link").href = "department.html";
+}
+
+function canAccessReviewDashboard(user) {
+  return user?.role === "admin" || Boolean(EventApp.approvalStageForUser(user));
 }
 
 function focusSubmissionFromHash() {
@@ -119,7 +143,9 @@ function renderSubmissions(submissions, persistCache = true) {
   lastSubmissionsSnapshot = snapshot;
 
   if (pageType === "review") {
-    const pending = submissions.filter((submission) => submission.status === "Pending");
+    const pending = submissions.filter(
+      (submission) => submission.status === "Pending" && submission.can_review
+    );
     renderPendingSubmissions(pending);
   } else {
     updateReturnOptions(visibleSubmissions);
@@ -208,17 +234,35 @@ function createSubmissionCard(submission, allowReview) {
   const date = document.createElement("div");
   date.className = "entry-department";
   date.textContent = `Date: ${EventApp.formatDate(submission.date)}`;
+  const stage = document.createElement("div");
+  stage.className = "entry-department";
+  const stageName = submission.current_stage === "completed"
+    ? "Completed"
+    : submission.current_stage
+      ? submission.current_stage[0].toUpperCase() + submission.current_stage.slice(1)
+      : "Procurement";
+  stage.textContent = `Approval stage: ${stageName}`;
   const statusBadge = document.createElement("span");
   statusBadge.className = "status-badge";
   if (submission.status === "Approved") statusBadge.classList.add("approved");
   if (submission.status === "Declined") statusBadge.classList.add("declined");
   statusBadge.textContent = submission.status;
-  details.append(name, department, date, statusBadge);
+  details.append(name, department, date, stage, statusBadge);
   item.append(kind, details);
   const attachments = EventApp.createAttachmentLinks(submission.attachments);
   if (attachments) item.append(attachments);
 
-  if (allowReview) {
+  if (submission.approval_history?.length) {
+    const history = document.createElement("div");
+    history.className = "review-comment";
+    history.textContent = `Approval history: ${submission.approval_history.map((entry) => {
+      const department = entry.department[0].toUpperCase() + entry.department.slice(1);
+      const remarks = entry.remarks ? ` — ${entry.remarks}` : "";
+      return `${department} ${entry.action}${remarks}`;
+    }).join("; ")}`;
+    item.append(history);
+  }
+  if (allowReview && submission.can_review) {
     item.append(createReviewControls(submission));
   } else if (submission.comment) {
     const comment = document.createElement("div");
@@ -288,11 +332,35 @@ function createReviewControls(submission) {
     const previousSubmission = previousSubmissions.find((item) => item.id === submission.id) ||
       submission;
     const savedComment = commentInput.value.trim();
+    const nextStages = {
+      procurement: "budget",
+      budget: "omm",
+      omm: "admin",
+      admin: "completed"
+    };
+    const optimisticStatus = decision === "Declined"
+      ? "Declined"
+      : nextStages[submission.current_stage] === "completed" ? "Approved" : "Pending";
+    const optimisticStage = decision === "Approved"
+      ? nextStages[submission.current_stage]
+      : submission.current_stage;
     const optimisticUpdatedAt = Math.floor(Date.now() / 1000);
-    pendingReviewUpdates.set(submission.id, { status: decision, comment: savedComment });
+    pendingReviewUpdates.set(submission.id, {
+      status: optimisticStatus,
+      comment: savedComment,
+      current_stage: optimisticStage
+    });
     const optimisticSubmissions = EventApp.mutateSubmissionsCache((items) => items.map((item) =>
       item.id === submission.id
-        ? { ...item, status: decision, comment: savedComment, updated_at: optimisticUpdatedAt }
+        ? {
+            ...item,
+            status: optimisticStatus,
+            comment: savedComment,
+            last_remarks: savedComment,
+            current_stage: optimisticStage,
+            can_review: false,
+            updated_at: optimisticUpdatedAt
+          }
         : item
     ));
     renderSubmissions(optimisticSubmissions);
@@ -309,6 +377,10 @@ function createReviewControls(submission) {
                 ...item,
                 status: result.submission.status,
                 comment: result.submission.comment,
+                last_remarks: result.submission.last_remarks,
+                current_stage: result.submission.current_stage,
+                approval_history: result.submission.approval_history,
+                can_review: result.submission.can_review,
                 updated_at: result.submission.updated_at
               }
             : item
@@ -317,7 +389,9 @@ function createReviewControls(submission) {
       }
       const decisionMessage = decision === "Declined"
         ? `${submission.name} was declined and returned to ${submission.department} for correction.`
-        : `${submission.name} was approved.`;
+        : result.submission.status === "Pending"
+          ? `${submission.name} was approved by ${submission.current_stage} and forwarded to ${result.submission.current_stage}.`
+          : `${submission.name} was approved.`;
       dataStatus.textContent = result.notification_warning
         ? `${decisionMessage} ${result.notification_warning}`
         : decisionMessage;
@@ -579,10 +653,14 @@ async function refreshSubmissions() {
 }
 
 const cachedUser = EventApp.cachedSessionUser();
-if (cachedUser?.role === "admin") {
+if (pageType === "review" && canAccessReviewDashboard(cachedUser)) {
   document.body.classList.add("role-verified");
+  configureReviewDashboard(cachedUser);
 }
-const cachedSubmissionsResponse = cachedUser?.role === "admin"
+const canUseSubmissionsCache =
+  pageType === "review" && canAccessReviewDashboard(cachedUser) ||
+  pageType === "reviewed" && cachedUser?.role === "admin";
+const cachedSubmissionsResponse = canUseSubmissionsCache
   ? EventApp.cachedRequest("/api/submissions")
   : null;
 if (cachedSubmissionsResponse) {
@@ -590,7 +668,7 @@ if (cachedSubmissionsResponse) {
   hasFullSubmissionsCache = true;
   allSubmissions = cachedSubmissions;
   renderSubmissions(cachedSubmissions);
-} else if (pageType === "review" && cachedUser?.role === "admin") {
+} else if (pageType === "review" && canAccessReviewDashboard(cachedUser)) {
   const cachedPending = getCachedPendingSubmissions();
   if (cachedPending) {
     currentSubmissions = cachedPending.submissions;
@@ -615,12 +693,13 @@ if (cachedSubmissionsResponse) {
 const startedInitialRefresh = cachedUser?.role !== "department";
 if (startedInitialRefresh) refreshSubmissions();
 
-EventApp.requireRole("admin")
+EventApp.requireRole(pageType === "reviewed" ? "admin" : "reviewer")
   .then((user) => {
     if (!user) return;
-    isAdminSessionVerified = true;
+    isAdminSessionVerified = user.role === "admin";
     document.body.classList.add("role-verified");
     EventApp.setWorkspaceUser(user);
+    configureReviewDashboard(user);
     if (pageType === "reviewed" && lastSubmissionsSnapshot !== null) {
       cacheApprovedSubmissions(currentSubmissions);
     }

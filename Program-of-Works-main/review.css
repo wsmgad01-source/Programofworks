@@ -732,6 +732,16 @@ body[data-page="calendar"] {
   color: #20372d;
 }
 
+body[data-page="review"]:not(.role-verified) .site-header,
+body[data-page="review"]:not(.role-verified) .site-main,
+body[data-page="review"]:not(.role-verified) .review-toast,
+body[data-page="department"]:not(.role-verified) .site-header,
+body[data-page="department"]:not(.role-verified) .site-main,
+body[data-page="calendar"]:not(.role-verified) .site-header,
+body[data-page="calendar"]:not(.role-verified) .site-main {
+  visibility: hidden;
+}
+
 .site-width {
   width: min(1280px, calc(100% - 48px));
   margin-inline: auto;
@@ -1409,12 +1419,6 @@ body[data-page="department"] .pending-summary .status-badge {
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
-  }
-
-  body[data-required-role]:not(.role-verified) .site-header,
-  body[data-required-role]:not(.role-verified) .site-main,
-  body[data-required-role]:not(.role-verified) .review-toast {
-    visibility: hidden;
   }
 
   .card,
@@ -2818,6 +2822,38 @@ body[data-page="department"] #declined-list > .entry-department {
 body[data-page="department"] #department-status,
 body[data-page="submissions"] #data-status {
   margin: 14px 2px 0;
+}
+
+body.stage-review-dashboard .department-status-tabs {
+  display: none;
+}
+
+body.stage-review-dashboard .department-status-grid {
+  display: block;
+  margin-top: 0;
+}
+
+body.stage-review-dashboard .department-status-grid > .status-section {
+  display: block;
+  padding-top: 0;
+}
+
+body.stage-review-dashboard .department-status-grid > .status-section[hidden] {
+  display: none;
+}
+
+body.stage-review-dashboard .pending-summary .status-badge {
+  min-width: 116px;
+  justify-content: center;
+  background: #fff4d8;
+  color: #826217;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+body.stage-review-dashboard #pending-list {
+  min-height: 96px;
   font-size: 0.88rem;
 }
 

@@ -42,8 +42,9 @@ file objects. GitHub Pages alone cannot run the API or securely store uploads.
 
    The migration backs up and normalizes a temporary copy of SQLite, requires
    empty Supabase tables, imports all accounts, password hashes, sessions,
-   submissions, attachment metadata, and reset records, then uploads each file
-   to the private bucket. It does not change the source database or files. Take
+   submissions, approval history, attachment metadata, and reset records, then
+   uploads each file to the private bucket. It does not change the source
+   database or files. Take
    a    separate backup before migration and verify the imported counts before
    allowing login. If there is no existing SQLite database to migrate, skip
    migration; set `EVENT_APP_ADMIN_PASSWORD` as a protected Render secret before
@@ -56,12 +57,18 @@ file objects. GitHub Pages alone cannot run the API or securely store uploads.
 
 Do not deploy until these checks pass:
 
-- The schema script creates all six tables, their identity columns, indexes,
+- The schema script creates all seven tables, their identity columns, indexes,
   foreign keys, and role/status constraints. The backend runs this same script
   when `EVENT_APP_DATABASE_URL` is configured.
 - Run `python -m unittest -q`. This covers local API behavior and confirms that
   Supabase startup executes the exact checked-in schema script. GitHub Actions
   runs the same command on pushes and pull requests.
+- New submissions start at Procurement and advance through Budget, OMM, and
+  Admin. Department accounts named Procurement, Budget, or OMM can review items
+  awaiting their stage; only Admin can perform the final review, and a stage
+  reviewer cannot approve their own submission. Each decision is retained in
+  `approval_logs`, and declining an item returns it to its owner for correction
+  and resubmission from Procurement.
 - Against a **staging** Supabase project, set the database URL, project URL,
   service-role key, and bucket name in local environment variables, then run
   `python verify_supabase.py`. It checks the required PostgreSQL tables/columns

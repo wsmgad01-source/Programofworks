@@ -28,8 +28,19 @@ TABLE_COLUMNS = {
         "event_date",
         "status",
         "admin_comment",
+        "current_stage",
+        "last_remarks",
         "created_at",
         "updated_at",
+    ),
+    "approval_logs": (
+        "id",
+        "submission_id",
+        "department",
+        "action",
+        "remarks",
+        "acted_by",
+        "created_at",
     ),
     "submission_attachments": (
         "id",
@@ -43,7 +54,7 @@ TABLE_COLUMNS = {
     "password_reset_tokens": ("token_hash", "username", "expires_at"),
     "password_reset_throttle": ("username", "requested_at"),
 }
-ID_TABLES = ("submissions", "submission_attachments")
+ID_TABLES = ("submissions", "submission_attachments", "approval_logs")
 
 
 def load_source_rows(source_database):

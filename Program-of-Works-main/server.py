@@ -92,6 +92,14 @@ DEPARTMENTS = {
 }
 SUBMISSION_TYPES = ("Program", "Meeting", "Benchmarking")
 LEGACY_SUBMISSION_TYPES = ("Programs", "Event", "Events")
+APPROVAL_STAGES = ("procurement", "budget", "omm", "admin")
+STAGE_DEPARTMENTS = {
+    "procurement": "procurement",
+    "budget": "budget",
+    "omm": "omm",
+    "omm department": "omm",
+}
+SUBMISSION_RESTRICTED_DEPARTMENTS = frozenset(STAGE_DEPARTMENTS)
 PASSWORD_ITERATIONS = 310_000
 SESSION_LIFETIME = 8 * 60 * 60
 RESET_TOKEN_LIFETIME = 20 * 60
@@ -485,6 +493,132 @@ def load_postgres_schema_statements():
     return statements
 
 
+def approval_stage_for_user(user):
+    if user["role"] == "admin":
+        return "admin"
+    department = (user.get("department") or "").strip().casefold()
+    return STAGE_DEPARTMENTS.get(department)
+
+
+def require_submission_permission(user):
+    if user["role"] == "admin":
+        return
+    department = (user.get("department") or "").strip().casefold()
+    if department in SUBMISSION_RESTRICTED_DEPARTMENTS:
+        raise APIError(
+            403,
+            "Procurement, Budget, and OMM accounts cannot submit programs.",
+        )
+
+
+def can_review_submission(user, submission):
+    if submission["status"] != "Pending":
+        return False
+    stage = approval_stage_for_user(user)
+    if stage is None or submission["current_stage"] != stage:
+        return False
+    return user["role"] == "admin" or (
+        user["username"].casefold()
+        != submission["owner_username"].casefold()
+    )
+
+
+def can_access_submission(user, submission):
+    return (
+        user["role"] == "admin"
+        or user["department"] == submission["department"]
+        or can_review_submission(user, submission)
+    )
+
+
+def process_submission_action(
+    connection, submission_id, user, action, remarks="", acted_by=None
+):
+    if action not in {"approve", "decline"}:
+        raise APIError(400, "Choose approve or decline.")
+    if not isinstance(remarks, str) or len(remarks) > 2000:
+        raise APIError(400, "Comments must be 2,000 characters or fewer.")
+
+    stage = approval_stage_for_user(user)
+    if stage is None:
+        raise APIError(
+            403,
+            "Only Procurement, Budget, OMM, or Admin accounts can review submissions.",
+        )
+    row = connection.execute(
+        """
+        SELECT current_stage, status, owner_username
+        FROM submissions
+        WHERE id = ?
+        """,
+        (submission_id,),
+    ).fetchone()
+    if row is None:
+        raise APIError(404, "Submission not found.")
+    if row["status"] != "Pending":
+        raise APIError(409, "This submission is no longer pending review.")
+    if row["current_stage"] != stage:
+        raise APIError(403, "This submission is not awaiting your approval stage.")
+    if user["role"] != "admin" and row["owner_username"].casefold() == user["username"].casefold():
+        raise APIError(403, "You cannot review your own submission.")
+
+    if action == "decline":
+        next_stage = stage
+        new_status = "Declined"
+    elif stage == "admin":
+        next_stage = "completed"
+        new_status = "Approved"
+    else:
+        next_stage = APPROVAL_STAGES[APPROVAL_STAGES.index(stage) + 1]
+        new_status = "Pending"
+
+    now = int(time.time())
+    normalized_remarks = remarks.strip()
+    cursor = connection.execute(
+        """
+        UPDATE submissions
+        SET status = ?, admin_comment = ?, last_remarks = ?,
+            current_stage = ?, updated_at = ?
+        WHERE id = ? AND status = 'Pending' AND current_stage = ?
+            AND (? = 'admin' OR LOWER(owner_username) <> LOWER(?))
+        """,
+        (
+            new_status,
+            normalized_remarks,
+            normalized_remarks,
+            next_stage,
+            now,
+            submission_id,
+            stage,
+            user["role"],
+            user["username"],
+        ),
+    )
+    if cursor.rowcount == 0:
+        raise APIError(409, "This submission is no longer pending review.")
+    connection.execute(
+        """
+        INSERT INTO approval_logs
+            (submission_id, department, action, remarks, acted_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            submission_id,
+            stage,
+            "approved" if action == "approve" else "declined",
+            normalized_remarks,
+            acted_by or user["username"],
+            now,
+        ),
+    )
+    return {
+        "status": new_status,
+        "current_stage": next_stage,
+        "remarks": normalized_remarks,
+        "updated_at": now,
+    }
+
+
 def initialize_database():
     if DATABASE_URL:
         validate_supabase_configuration()
@@ -525,6 +659,8 @@ def initialize_database():
                 event_date TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (status IN ('Pending', 'Approved', 'Declined')),
                 admin_comment TEXT NOT NULL DEFAULT '',
+                current_stage TEXT NOT NULL DEFAULT 'procurement',
+                last_remarks TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL
             );
@@ -547,6 +683,18 @@ def initialize_database():
             );
             CREATE INDEX IF NOT EXISTS submission_attachments_submission
                 ON submission_attachments(submission_id, id);
+            CREATE TABLE IF NOT EXISTS approval_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                submission_id INTEGER NOT NULL
+                    REFERENCES submissions(id) ON DELETE CASCADE,
+                department TEXT NOT NULL,
+                action TEXT NOT NULL CHECK (action IN ('approved', 'declined')),
+                remarks TEXT NOT NULL DEFAULT '',
+                acted_by TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS approval_logs_submission_created
+                ON approval_logs(submission_id, created_at, id);
             CREATE TABLE IF NOT EXISTS password_reset_tokens (
                 token_hash TEXT PRIMARY KEY,
                 username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
@@ -573,6 +721,9 @@ def initialize_database():
         submission_schema = connection.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'submissions'"
         ).fetchone()
+        submission_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(submissions)")
+        }
         if not all(
             submission_type in submission_schema["sql"]
             for submission_type in SUBMISSION_TYPES
@@ -599,13 +750,38 @@ def initialize_database():
                             status IN ('Pending', 'Approved', 'Declined')
                         ),
                         admin_comment TEXT NOT NULL DEFAULT '',
+                        current_stage TEXT NOT NULL DEFAULT 'procurement',
+                        last_remarks TEXT NOT NULL DEFAULT '',
                         created_at INTEGER NOT NULL,
                         updated_at INTEGER NOT NULL
                     )
                     """
                 )
+                copy_columns = [
+                    "id",
+                    "owner_username",
+                    "department",
+                    "type",
+                    "name",
+                    "event_date",
+                    "status",
+                    "admin_comment",
+                    "current_stage",
+                    "last_remarks",
+                    "created_at",
+                    "updated_at",
+                ]
+                select_columns = [
+                    column if column in submission_columns
+                    else "'procurement'" if column == "current_stage"
+                    else "admin_comment" if column == "last_remarks"
+                    else column
+                    for column in copy_columns
+                ]
                 connection.execute(
-                    "INSERT INTO submissions_new SELECT * FROM submissions"
+                    "INSERT INTO submissions_new "
+                    f"({', '.join(copy_columns)}) "
+                    f"SELECT {', '.join(select_columns)} FROM submissions"
                 )
                 connection.execute("DROP TABLE submissions")
                 connection.execute(
@@ -623,6 +799,49 @@ def initialize_database():
                 raise
             finally:
                 connection.execute("PRAGMA foreign_keys = ON")
+        else:
+            if "current_stage" not in submission_columns:
+                connection.execute(
+                    "ALTER TABLE submissions ADD COLUMN current_stage "
+                    "TEXT NOT NULL DEFAULT 'procurement'"
+                )
+            if "last_remarks" not in submission_columns:
+                connection.execute(
+                    "ALTER TABLE submissions ADD COLUMN last_remarks "
+                    "TEXT NOT NULL DEFAULT ''"
+                )
+        connection.execute(
+            """
+            UPDATE submissions SET current_stage = 'completed'
+            WHERE status = 'Approved' AND current_stage = 'procurement'
+            """
+        )
+        connection.execute(
+            """
+            UPDATE submissions SET last_remarks = admin_comment
+            WHERE last_remarks = '' AND admin_comment <> ''
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS approval_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                submission_id INTEGER NOT NULL
+                    REFERENCES submissions(id) ON DELETE CASCADE,
+                department TEXT NOT NULL,
+                action TEXT NOT NULL CHECK (action IN ('approved', 'declined')),
+                remarks TEXT NOT NULL DEFAULT '',
+                acted_by TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS approval_logs_submission_created
+            ON approval_logs(submission_id, created_at, id)
+            """
+        )
 
     attachment_directory().mkdir(parents=True, exist_ok=True)
 
@@ -810,7 +1029,7 @@ def public_attachment(row):
     }
 
 
-def public_submission(row, attachments=()):
+def public_submission(row, attachments=(), approval_history=(), user=None):
     return {
         "id": row["id"],
         "username": row["owner_username"],
@@ -820,9 +1039,26 @@ def public_submission(row, attachments=()):
         "date": row["event_date"],
         "status": row["status"],
         "comment": row["admin_comment"],
+        "current_stage": row["current_stage"],
+        "last_remarks": row["last_remarks"],
+        "approval_history": [dict(entry) for entry in approval_history],
+        "can_review": bool(user and can_review_submission(user, row)),
         "updated_at": row["updated_at"],
         "attachments": [public_attachment(attachment) for attachment in attachments],
     }
+
+
+def submission_approval_history(connection, submission_id):
+    rows = connection.execute(
+        """
+        SELECT id, department, action, remarks, acted_by, created_at
+        FROM approval_logs
+        WHERE submission_id = ?
+        ORDER BY created_at, id
+        """,
+        (submission_id,),
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 class ApplicationHandler(SimpleHTTPRequestHandler):
@@ -1064,16 +1300,14 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             attachment = connection.execute(
                 """
                 SELECT attachments.storage_name, attachments.original_name,
-                       attachments.mime_type, attachments.size, submissions.department
+                       attachments.mime_type, attachments.size, submissions.*
                 FROM submission_attachments AS attachments
                 JOIN submissions ON submissions.id = attachments.submission_id
                 WHERE attachments.id = ?
                 """,
                 (attachment_id,),
             ).fetchone()
-        if attachment is None or (
-            user["role"] != "admin" and user["department"] != attachment["department"]
-        ):
+        if attachment is None or not can_access_submission(user, attachment):
             raise APIError(404, "Attachment not found.")
 
         storage_connection = None
@@ -1224,6 +1458,7 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 return
             if path == "/api/submissions":
                 user = self.require_user()
+                stage = approval_stage_for_user(user)
                 with database() as connection:
                     if user["role"] == "admin":
                         rows = connection.execute(
@@ -1234,6 +1469,32 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                             SELECT id, submission_id, original_name, size, mime_type
                             FROM submission_attachments ORDER BY id
                             """
+                        ).fetchall()
+                    elif stage in STAGE_DEPARTMENTS:
+                        rows = connection.execute(
+                            """
+                            SELECT * FROM submissions
+                            WHERE department = ?
+                                OR (status = 'Pending' AND current_stage = ?)
+                            ORDER BY created_at DESC, id DESC
+                            """,
+                            (user["department"], stage),
+                        ).fetchall()
+                        attachment_rows = connection.execute(
+                            """
+                            SELECT attachments.id, attachments.submission_id,
+                                   attachments.original_name, attachments.size,
+                                   attachments.mime_type
+                            FROM submission_attachments AS attachments
+                            JOIN submissions ON submissions.id = attachments.submission_id
+                            WHERE submissions.department = ?
+                                OR (
+                                    submissions.status = 'Pending'
+                                    AND submissions.current_stage = ?
+                                )
+                            ORDER BY attachments.id
+                            """,
+                            (user["department"], stage),
                         ).fetchall()
                     else:
                         rows = connection.execute(
@@ -1256,17 +1517,52 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                             """,
                             (user["department"],),
                         ).fetchall()
+                    approval_rows = connection.execute(
+                        """
+                        SELECT id, submission_id, department, action, remarks,
+                               acted_by, created_at
+                        FROM approval_logs
+                        WHERE submission_id IN (
+                            SELECT id FROM submissions
+                            WHERE ? = 'admin' OR department = ?
+                                OR (status = 'Pending' AND current_stage = ?)
+                        )
+                        ORDER BY created_at, id
+                        """,
+                        (
+                            user["role"],
+                            user["department"],
+                            stage or "",
+                        ),
+                    ).fetchall()
                 attachments_by_submission = {}
                 for attachment in attachment_rows:
                     attachments_by_submission.setdefault(
                         attachment["submission_id"], []
                     ).append(attachment)
+                history_by_submission = {}
+                for approval in approval_rows:
+                    history_by_submission.setdefault(
+                        approval["submission_id"], []
+                    ).append(
+                        {
+                            "id": approval["id"],
+                            "department": approval["department"],
+                            "action": approval["action"],
+                            "remarks": approval["remarks"],
+                            "acted_by": approval["acted_by"],
+                            "created_at": approval["created_at"],
+                        }
+                    )
                 self.send_json(
                     200,
                     {
                         "submissions": [
                             public_submission(
-                                row, attachments_by_submission.get(row["id"], [])
+                                row,
+                                attachments_by_submission.get(row["id"], []),
+                                history_by_submission.get(row["id"], []),
+                                user,
                             )
                             for row in rows
                         ]
@@ -1336,6 +1632,8 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 and self.headers.get("Content-Type", "").lower().startswith("multipart/form-data;")
             ):
                 user = self.require_user()
+                if path == "/api/submissions":
+                    require_submission_permission(user)
                 payload, attachments = self.read_submission_multipart()
                 try:
                     if correction_match:
@@ -1662,6 +1960,7 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
 
     def handle_submission(self, payload, attachments=(), user=None):
         user = user or self.require_user()
+        require_submission_permission(user)
         if user["role"] == "admin":
             department = payload.get("department")
             if not isinstance(department, str) or department not in DEPARTMENTS:
@@ -1806,29 +2105,24 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
         return None
 
     def handle_review(self, submission_id, payload):
-        self.require_admin()
+        user = self.require_user()
+        stage = approval_stage_for_user(user)
         status = payload.get("status")
         comment = payload.get("comment", "")
         if status not in {"Approved", "Declined"}:
             raise APIError(400, "Choose Approved or Declined.")
         if not isinstance(comment, str) or len(comment) > 2000:
             raise APIError(400, "Comments must be 2,000 characters or fewer.")
+        action = "approve" if status == "Approved" else "decline"
         with database() as connection:
-            cursor = connection.execute(
-                """
-                UPDATE submissions
-                SET status = ?, admin_comment = ?, updated_at = ?
-                WHERE id = ? AND status = 'Pending'
-                """,
-                (status, comment.strip(), int(time.time()), submission_id),
+            decision = process_submission_action(
+                connection,
+                submission_id,
+                user,
+                action,
+                comment,
             )
-            if cursor.rowcount == 0:
-                exists = connection.execute(
-                    "SELECT 1 FROM submissions WHERE id = ?", (submission_id,)
-                ).fetchone()
-                if not exists:
-                    raise APIError(404, "Submission not found.")
-                raise APIError(409, "This submission is no longer pending review.")
+            resulting_status = decision["status"]
             row = connection.execute(
                 """
                 SELECT submissions.*,
@@ -1850,35 +2144,50 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 """,
                 (submission_id,),
             ).fetchone()
-        response = {"submission": public_submission(row)}
-        if not row["notification_email"]:
+            history = submission_approval_history(connection, submission_id)
+        response = {
+            "submission": public_submission(
+                row,
+                approval_history=history,
+                user=user,
+            )
+        }
+        notify_submitter = resulting_status in {"Approved", "Declined"}
+        if notify_submitter and not row["notification_email"]:
             response["notification_warning"] = (
                 "The decision was saved, but the submitter has no registered email "
                 "address for notifications."
             )
-        else:
+        elif notify_submitter:
             threading.Thread(
                 target=self.notify_submitter,
-                args=(row, status, comment.strip()),
+                args=(row, resulting_status, decision["remarks"]),
                 daemon=True,
             ).start()
+        else:
+            response["message"] = (
+                f"Approved by {stage.title()}; "
+                f"forwarded to {decision['current_stage'].title()}."
+            )
         self.send_json(200, response)
 
     def handle_return(self, submission_id, payload):
-        self.require_admin()
+        user = self.require_admin()
         comment = payload.get("comment")
         if not isinstance(comment, str) or not comment.strip():
             raise APIError(400, "Add a comment explaining what needs correction.")
         if len(comment) > 2000:
             raise APIError(400, "Comments must be 2,000 characters or fewer.")
         with database() as connection:
+            now = int(time.time())
             cursor = connection.execute(
                 """
                 UPDATE submissions
-                SET status = 'Declined', admin_comment = ?, updated_at = ?
+                SET status = 'Declined', admin_comment = ?, last_remarks = ?,
+                    current_stage = 'admin', updated_at = ?
                 WHERE id = ? AND status = 'Approved'
                 """,
-                (comment.strip(), int(time.time()), submission_id),
+                (comment.strip(), comment.strip(), now, submission_id),
             )
             if cursor.rowcount == 0:
                 exists = connection.execute(
@@ -1887,6 +2196,19 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 if not exists:
                     raise APIError(404, "Submission not found.")
                 raise APIError(409, "Only approved submissions can be returned.")
+            connection.execute(
+                """
+                INSERT INTO approval_logs
+                    (submission_id, department, action, remarks, acted_by, created_at)
+                VALUES (?, 'admin', 'declined', ?, ?, ?)
+                """,
+                (
+                    submission_id,
+                    comment.strip(),
+                    user["username"],
+                    now,
+                ),
+            )
             row = connection.execute(
                 """
                 SELECT submissions.*,
@@ -1908,7 +2230,12 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 """,
                 (submission_id,),
             ).fetchone()
-        response = {"submission": public_submission(row)}
+            history = submission_approval_history(connection, submission_id)
+        response = {
+            "submission": public_submission(
+                row, approval_history=history, user=user
+            )
+        }
         if not row["notification_email"]:
             response["notification_warning"] = (
                 "The decision was saved, but the submitter has no registered email "
@@ -2004,7 +2331,8 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                 cursor = connection.execute(
                     """
                     UPDATE submissions
-                    SET type = ?, name = ?, event_date = ?, status = 'Pending', updated_at = ?
+                    SET type = ?, name = ?, event_date = ?, status = 'Pending',
+                        current_stage = 'procurement', updated_at = ?
                     WHERE id = ? AND department = ? AND status = 'Declined'
                         AND (
                             owner_username = ?
@@ -2088,6 +2416,7 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
                     """,
                     (submission_id,),
                 ).fetchall()
+                history = submission_approval_history(connection, submission_id)
         except Exception as error:
             if uploaded_storage_names:
                 try:
@@ -2103,7 +2432,14 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             if isinstance(error, OSError):
                 raise APIError(500, "Attachments could not be saved.") from error
             raise
-        response = {"submission": public_submission(row, attachment_rows)}
+        response = {
+            "submission": public_submission(
+                row,
+                attachment_rows,
+                approval_history=history,
+                user=user,
+            )
+        }
         try:
             clear_uploaded_staging_files(
                 attachment["storage_name"] for attachment in stored_attachments
@@ -2483,10 +2819,10 @@ def send_submission_decision_email(
         summary = "has been returned for correction by the administrator."
     elif decision == "Approved":
         subject = f"Program of Works approved: {submission_name}"
-        summary = "has been approved by the administrator."
+        summary = "has been approved by the review team."
     else:
         subject = f"Program of Works declined: {submission_name}"
-        summary = "has been declined by the administrator."
+        summary = "has been declined by the review team."
 
     message = EmailMessage()
     message["Subject"] = subject
@@ -2500,7 +2836,7 @@ def send_submission_decision_email(
         f"Department: {department}\n"
         f"Decision: {decision}\n"
         f"Decision date: {decision_date}\n"
-        + (f"\nAdministrator feedback:\n{comment}\n" if comment else "")
+        + (f"\nReview remarks:\n{comment}\n" if comment else "")
     )
     send_smtp_message(message, (host, port, username, password))
 
