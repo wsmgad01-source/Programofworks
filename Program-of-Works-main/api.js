@@ -434,7 +434,9 @@
 
   function prefetchNavigationData(path, user) {
     const apiPaths = [];
-    if (path === "calendar.html" || path === "index.html") {
+    if (path === "calendar.html") {
+      apiPaths.push("/api/calendar");
+    } else if (path === "index.html") {
       apiPaths.push("/api/calendar", "/api/submissions");
     } else if (
       path === "review.html" &&

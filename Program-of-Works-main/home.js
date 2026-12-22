@@ -73,11 +73,12 @@ function showView(viewId, animate = false) {
   }
 }
 
-function prefetchDashboardData(user) {
-  ["/api/submissions", "/api/calendar"].forEach((path) => {
-    EventApp.prefetch(path).catch((error) => {
-      console.warn(`Could not prefetch ${path}: ${error.message}`);
-    });
+function prefetchDashboardData() {
+  EventApp.prefetch("/api/calendar").catch((error) => {
+    console.warn(`Could not prefetch /api/calendar: ${error.message}`);
+  });
+  EventApp.prefetchPage("calendar.html").catch((error) => {
+    console.warn(`Could not prefetch calendar.html: ${error.message}`);
   });
 }
 
@@ -97,7 +98,6 @@ toggleButton.addEventListener("click", () => {
 
 function showDashboard(user) {
   EventApp.setWorkspaceUser(user);
-  prefetchDashboardData(user);
   if (user.role === "admin") {
     window.location.replace("review.html");
     return;
@@ -107,6 +107,7 @@ function showDashboard(user) {
     return;
   }
 
+  prefetchDashboardData();
   const isAdmin = user.role === "admin";
   document.querySelector("#current-department").textContent = user.department || "Administrator";
   document.querySelector("#admin-review-link").hidden = !isAdmin;

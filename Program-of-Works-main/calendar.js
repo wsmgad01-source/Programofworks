@@ -6,6 +6,7 @@ let submissions = [];
 let eventsByMonth = new Map();
 let calendarRequestInProgress = false;
 let hasLoadedCalendar = false;
+let calendarLoadFailed = false;
 const now = new Date();
 let visibleMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
@@ -134,10 +135,13 @@ function renderCalendar() {
 
   calendarAgenda.replaceChildren();
   if (monthEvents.length === 0) {
-    if (!hasLoadedCalendar) return;
     const empty = document.createElement("li");
     empty.className = "calendar-empty";
-    empty.textContent = "No approved programs or events this month.";
+    empty.textContent = !hasLoadedCalendar
+      ? calendarLoadFailed
+        ? "Calendar items could not be loaded."
+        : "Loading approved programs…"
+      : "No approved programs or events this month.";
     calendarAgenda.append(empty);
     return;
   }
@@ -172,9 +176,12 @@ async function loadCalendar() {
       eventsByMonth = indexCalendarSubmissions(updatedSubmissions);
     }
     hasLoadedCalendar = true;
+    calendarLoadFailed = false;
     if (changed) renderCalendar();
     calendarStatus.textContent = "";
   } catch (error) {
+    calendarLoadFailed = true;
+    if (!hasLoadedCalendar) renderCalendar();
     calendarStatus.textContent = `Could not load the calendar: ${error.message}`;
   } finally {
     calendarRequestInProgress = false;
@@ -228,8 +235,10 @@ function renderCachedCalendar() {
 const cachedUser = EventApp.cachedSessionUser();
 if (cachedUser) {
   configureCalendarWorkspace(cachedUser);
-  renderCachedCalendar();
+  if (!renderCachedCalendar()) renderCalendar();
   document.body.classList.add("role-verified");
+} else {
+  renderCalendar();
 }
 
 loadCalendar();
