@@ -214,21 +214,33 @@ function configureCalendarWorkspace(user) {
   document.title = `Calendar | ${workspaceName} Workspace`;
 }
 
+function renderCachedCalendar() {
+  const cachedCalendar = EventApp.cachedRequest("/api/calendar");
+  if (!cachedCalendar || !Array.isArray(cachedCalendar.submissions)) return false;
+
+  submissions = validCalendarSubmissions(cachedCalendar.submissions);
+  eventsByMonth = indexCalendarSubmissions(submissions);
+  hasLoadedCalendar = true;
+  renderCalendar();
+  return true;
+}
+
+const cachedUser = EventApp.cachedSessionUser();
+if (cachedUser) {
+  configureCalendarWorkspace(cachedUser);
+  renderCachedCalendar();
+  document.body.classList.add("role-verified");
+}
+
+loadCalendar();
+
 EventApp.requireRole("authenticated")
   .then((user) => {
     if (!user) return;
     configureCalendarWorkspace(user);
     document.body.classList.add("role-verified");
 
-    const cachedCalendar = EventApp.cachedRequest("/api/calendar");
-    if (cachedCalendar) {
-      submissions = validCalendarSubmissions(cachedCalendar.submissions);
-      eventsByMonth = indexCalendarSubmissions(submissions);
-      hasLoadedCalendar = true;
-    }
-
-    renderCalendar();
-    loadCalendar();
+    if (!hasLoadedCalendar) loadCalendar();
     window.setInterval(loadCalendar, 15000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") loadCalendar();
