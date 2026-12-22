@@ -3,7 +3,6 @@ const createStatus = document.querySelector("#create-status");
 const forgotStatus = document.querySelector("#forgot-status");
 const resetStatus = document.querySelector("#reset-status");
 const adminEmailStatus = document.querySelector("#admin-email-status");
-const adminProgramStatus = document.querySelector("#admin-program-status");
 const dataStatus = document.querySelector("#data-status");
 const passwordInput = document.querySelector("#password");
 const toggleButton = document.querySelector(".toggle-password");
@@ -75,9 +74,7 @@ function showView(viewId, animate = false) {
 }
 
 function prefetchDashboardData(user) {
-  const paths = ["/api/submissions", "/api/calendar"];
-  if (user.role === "admin") paths.push("/api/admin/departments");
-  paths.forEach((path) => {
+  ["/api/submissions", "/api/calendar"].forEach((path) => {
     EventApp.prefetch(path).catch((error) => {
       console.warn(`Could not prefetch ${path}: ${error.message}`);
     });
@@ -119,46 +116,12 @@ function showDashboard(user) {
   const canDepartmentSubmit = user.role === "department" &&
     !EventApp.approvalStageForUser(user);
   document.querySelector("#program-form").hidden = !canDepartmentSubmit;
-  document.querySelector("#add-program-home-link").hidden =
-    user.role === "department" && !canDepartmentSubmit;
+  document.querySelector("#add-program-home-link").hidden = !canDepartmentSubmit;
   document.querySelector("#admin-dashboard").hidden = !isAdmin;
   document.querySelector("#admin-email").value = isAdmin ? user.email || "" : "";
   document.querySelector("#logout-button").hidden = false;
   document.querySelector("#logout-button").disabled = false;
   showView("dashboard-view");
-  if (isAdmin) loadAdminDepartments();
-}
-
-function renderAdminDepartments(departments) {
-  const departmentSelect = document.querySelector("#admin-program-department");
-  departmentSelect.replaceChildren();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "Select a department";
-  placeholder.disabled = true;
-  placeholder.selected = true;
-  departmentSelect.append(placeholder);
-  departments.forEach((department) => {
-    const option = document.createElement("option");
-    option.value = department;
-    option.textContent = department;
-    departmentSelect.append(option);
-  });
-}
-
-async function loadAdminDepartments() {
-  const cachedDepartments = EventApp.cachedRequest("/api/admin/departments");
-  if (cachedDepartments) renderAdminDepartments(cachedDepartments.departments);
-  try {
-    const result = await EventApp.request("/api/admin/departments");
-    if (!Array.isArray(result.departments)) {
-      throw new Error("The server returned invalid departments.");
-    }
-    renderAdminDepartments(result.departments);
-  } catch (error) {
-    adminProgramStatus.textContent = `Could not load departments: ${error.message}`;
-    adminProgramStatus.classList.add("error");
-  }
 }
 
 document.querySelector("#sign-in-form").addEventListener("submit", async (event) => {
@@ -300,59 +263,6 @@ document.querySelector("#admin-email-form").addEventListener("submit", async (ev
   } catch (error) {
     adminEmailStatus.textContent = error.message;
     adminEmailStatus.classList.add("error");
-  } finally {
-    submitButton.disabled = false;
-  }
-});
-
-document.querySelector("#admin-program-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submitButton = form.querySelector('button[type="submit"]');
-  const values = new FormData(form);
-  adminProgramStatus.textContent = "";
-  adminProgramStatus.classList.remove("error");
-  const optimisticId = -Date.now();
-  const optimisticSubmission = {
-    id: optimisticId,
-    username: EventApp.cachedSessionUser()?.username || "",
-    department: values.get("department"),
-    type: values.get("type"),
-    name: String(values.get("name")).trim(),
-    date: values.get("date"),
-    status: "Pending",
-    comment: "",
-    attachments: [],
-    updated_at: Math.floor(Date.now() / 1000)
-  };
-  EventApp.mutateSubmissionsCache((submissions) => [
-    optimisticSubmission,
-    ...submissions.filter((submission) => submission.id !== optimisticId)
-  ]);
-  submitButton.disabled = true;
-  adminProgramStatus.textContent = "Submitting your program...";
-  try {
-    const result = await EventApp.request("/api/submissions", {
-      method: "POST",
-      body: JSON.stringify({
-        department: values.get("department"),
-        type: values.get("type"),
-        name: values.get("name"),
-        date: values.get("date")
-      })
-    });
-    EventApp.mutateSubmissionsCache((submissions) => submissions.map((submission) =>
-      submission.id === optimisticId ? result.submission : submission
-    ));
-    form.reset();
-    adminProgramStatus.textContent =
-      `${result.submission.type} submitted for ${result.submission.department} and added to the pending review queue.`;
-  } catch (error) {
-    EventApp.mutateSubmissionsCache((submissions) =>
-      submissions.filter((submission) => submission.id !== optimisticId)
-    );
-    adminProgramStatus.textContent = error.message;
-    adminProgramStatus.classList.add("error");
   } finally {
     submitButton.disabled = false;
   }

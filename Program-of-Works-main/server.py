@@ -502,7 +502,9 @@ def approval_stage_for_user(user):
 
 def require_submission_permission(user):
     if user["role"] == "admin":
-        return
+        raise APIError(403, "Admin accounts cannot create submissions.")
+    if user["role"] != "department":
+        raise APIError(403, "Only department accounts can create submissions.")
     department = (user.get("department") or "").strip().casefold()
     if department in SUBMISSION_RESTRICTED_DEPARTMENTS:
         raise APIError(
@@ -1424,10 +1426,6 @@ class ApplicationHandler(SimpleHTTPRequestHandler):
             if path == "/api/session":
                 user = self.require_user()
                 self.send_json(200, {"user": user})
-                return
-            if path == "/api/admin/departments":
-                self.require_admin()
-                self.send_json(200, {"departments": sorted(DEPARTMENTS)})
                 return
             if path == "/api/calendar":
                 self.require_user()

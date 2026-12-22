@@ -665,10 +665,10 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertNotIn("notification_warning", result)
         self.assertEqual(send_email.call_args.args[0], "ws.mgad01@gmail.com")
 
-    def test_admin_submission_does_not_send_new_submission_alert(self):
+    def test_admin_cannot_create_submission_or_send_alert(self):
         server.set_admin_email("admin@example.com")
         with patch("server.send_new_submission_admin_email") as send_email:
-            status, _ = self.request(
+            status, result = self.request(
                 self.admin,
                 "/api/submissions",
                 "POST",
@@ -679,7 +679,8 @@ class ApplicationAPITests(unittest.TestCase):
                     "date": "2026-12-20",
                 },
             )
-        self.assertEqual(status, 201)
+        self.assertEqual(status, 403)
+        self.assertIn("admin accounts cannot create", result["error"].lower())
         send_email.assert_not_called()
 
     def test_new_submission_admin_email_contains_submission_details(self):
@@ -997,7 +998,7 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertIn("no registered email", result["notification_warning"])
         send_email.assert_not_called()
 
-    def test_admin_created_submission_notifies_target_department(self):
+    def test_department_submission_notifies_target_department_on_admin_approval(self):
         with server.database() as connection:
             connection.execute(
                 "UPDATE users SET email = ? WHERE username = ?",
@@ -1008,13 +1009,12 @@ class ApplicationAPITests(unittest.TestCase):
                 ("mho@example.com", "mho-user"),
             )
         status, result = self.request(
-            self.admin,
+            self.mho,
             "/api/submissions",
             "POST",
             {
-                "department": "MHO",
                 "type": "Program",
-                "name": "Admin-created department program",
+                "name": "Department-submitted program",
                 "date": "2026-12-10",
             },
         )
@@ -1039,7 +1039,7 @@ class ApplicationAPITests(unittest.TestCase):
             ).fetchone()
         send_email.assert_called_once_with(
             "mho@example.com",
-            "Admin-created department program",
+            "Department-submitted program",
             "MHO",
             "Approved",
             "",
@@ -1159,40 +1159,31 @@ class ApplicationAPITests(unittest.TestCase):
         self.assertIn("Username: mho-user", message.get_content())
         self.assertNotIn("password123", message.get_content())
 
-    def test_only_admin_can_list_departments_for_admin_creation(self):
+    def test_admin_creation_department_list_route_is_removed(self):
         status, _ = self.request(self.mho, "/api/admin/departments")
-        self.assertEqual(status, 403)
+        self.assertEqual(status, 404)
 
-        status, result = self.request(self.admin, "/api/admin/departments")
-        self.assertEqual(status, 200)
-        self.assertEqual(result["departments"], sorted(server.DEPARTMENTS))
+        status, _ = self.request(self.admin, "/api/admin/departments")
+        self.assertEqual(status, 404)
 
-    def test_admin_can_create_pending_submission_for_department(self):
-        status, result = self.request(
+    def test_admin_multipart_submission_is_forbidden(self):
+        status, body, _ = self.multipart_request(
             self.admin,
             "/api/submissions",
-            "POST",
             {
-                "department": "MHO",
                 "type": "Program",
                 "name": "Admin-created event",
                 "date": "2026-12-10",
             },
+            [("plan.pdf", b"%PDF-1.7\nplan")],
         )
-        self.assertEqual(status, 201)
-        self.assertEqual(result["submission"]["department"], "MHO")
-        self.assertEqual(result["submission"]["username"], "admin")
-        self.assertEqual(result["submission"]["status"], "Pending")
-
-        status, mho_result = self.request(self.mho, "/api/submissions")
-        self.assertEqual(status, 200)
-        self.assertEqual(
-            [item["name"] for item in mho_result["submissions"]],
-            ["Admin-created event"],
-        )
-        status, peso_result = self.request(self.peso, "/api/submissions")
-        self.assertEqual(status, 200)
-        self.assertEqual(peso_result["submissions"], [])
+        self.assertEqual(status, 403)
+        self.assertIn(b"admin accounts cannot create", body.lower())
+        with server.database() as connection:
+            created_count = connection.execute(
+                "SELECT COUNT(*) AS count FROM submissions WHERE owner_username = 'admin'"
+            ).fetchone()["count"]
+        self.assertEqual(created_count, 0)
 
     def test_department_cannot_choose_another_department_when_submitting(self):
         status, result = self.request(
@@ -1489,15 +1480,14 @@ class ApplicationAPITests(unittest.TestCase):
         )
         self.assertEqual(response.read(), content)
 
-    def test_department_can_correct_admin_created_item_for_its_department(self):
+    def test_department_can_correct_its_item_after_admin_review(self):
         status, result = self.request(
-            self.admin,
+            self.mho,
             "/api/submissions",
             "POST",
             {
-                "department": "MHO",
                 "type": "Benchmarking",
-                "name": "Admin-created program",
+                "name": "Department-submitted program",
                 "date": "2026-12-10",
             },
         )
@@ -1511,7 +1501,7 @@ class ApplicationAPITests(unittest.TestCase):
         )
 
         status, result = self.request(
-            self.mho_other,
+            self.mho,
             f"/api/submissions/{submission['id']}/correction",
             "POST",
             {"type": "Benchmarking", "name": "Corrected program", "date": "2026-12-11"},

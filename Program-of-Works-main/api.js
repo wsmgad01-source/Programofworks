@@ -3,7 +3,6 @@
   const API_RESPONSE_CACHE_KEYS = {
     "/api/submissions": "portal-api-cache:submissions",
     "/api/calendar": "portal-api-cache:calendar",
-    "/api/admin/departments": "portal-api-cache:admin-departments",
     approvedSubmissions: "portal-approved-submissions-v1",
     departmentStatus: "portal-department-status-v1",
     pendingSubmissions: "portal-admin-pending-submissions-v1"
@@ -95,11 +94,6 @@
 
     try {
       const result = JSON.parse(serialized);
-      if (
-        path === "/api/admin/departments" &&
-        result &&
-        Array.isArray(result.departments)
-      ) return result;
       if (
         ["/api/submissions", "/api/calendar"].includes(path) &&
         result &&
@@ -451,9 +445,6 @@
       apiPaths.push("/api/submissions");
     } else if (user?.role === "department" && path === "department.html") {
       apiPaths.push("/api/submissions");
-    }
-    if (user?.role === "admin" && path === "index.html") {
-      apiPaths.push("/api/admin/departments");
     }
     apiPaths.forEach((apiPath) => {
       prefetch(apiPath).catch((error) => {

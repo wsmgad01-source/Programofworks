@@ -98,6 +98,7 @@ function renderPendingSubmissions(pending) {
 }
 
 function configureReviewDashboard(user) {
+  document.querySelectorAll("[data-add-program-link]").forEach((link) => link.remove());
   const approvalStage = EventApp.approvalStageForUser(user);
   if (!approvalStage) return;
   const stageName = approvalStage === "omm"

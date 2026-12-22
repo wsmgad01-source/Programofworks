@@ -26,13 +26,12 @@
     const submissionRestricted = submissionRestrictedDepartments.has(
       (user.department || "").trim().toLowerCase()
     ) && user.role === "department";
+    const canSubmit = user.role === "department" && !submissionRestricted;
     document.querySelectorAll("[data-add-program-link]").forEach((link) => {
-      link.hidden = submissionRestricted;
+      link.hidden = !canSubmit;
     });
     const departmentSubmissionForm = document.querySelector("#program-form");
-    if (departmentSubmissionForm && submissionRestricted) {
-      departmentSubmissionForm.hidden = true;
-    }
+    if (departmentSubmissionForm) departmentSubmissionForm.hidden = !canSubmit;
   }
 
   window.addEventListener("storage", (event) => {

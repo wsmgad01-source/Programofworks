@@ -194,7 +194,6 @@ function configureCalendarWorkspace(user) {
   const isAdmin = user.role === "admin";
   const reviewLink = document.querySelector("#admin-review-link");
   const reviewedLink = document.querySelector("#reviewed-link");
-  const addProgramLink = document.querySelector("#add-program-link");
   const departmentLink = document.querySelector("#department-status-link");
 
   reviewLink.hidden = !isAdmin && !stage;
@@ -205,7 +204,6 @@ function configureCalendarWorkspace(user) {
   if (stage) {
     reviewedLink.hidden = true;
     departmentLink.href = "department.html";
-    addProgramLink.hidden = true;
   }
 
   document.querySelector("#calendar-eyebrow").textContent =

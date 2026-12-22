@@ -975,7 +975,7 @@
     <section class="view" id="dashboard-view" hidden>
       <div class="dashboard-header">
         <div class="header-actions">
-          <a class="secondary-button is-current" id="add-program-home-link" data-add-program-link href="#program-form">Add a program</a>
+          <a class="secondary-button is-current" id="add-program-home-link" data-add-program-link href="#program-form" hidden>Add a program</a>
           <a class="secondary-button" id="admin-review-link" href="review.html" hidden>Admin review</a>
           <a class="secondary-button" id="reviewed-link" href="reviewed.html" hidden>Program of Works</a>
           <a class="secondary-button" id="department-status-link" href="department.html" hidden>Program of Works</a>
@@ -985,14 +985,6 @@
       </div>
       <div id="admin-dashboard" hidden>
         <p class="intro">Use Admin review to decide pending submissions.</p>
-        <form id="admin-program-form">
-          <div class="field"><label for="admin-program-department">Department</label><select id="admin-program-department" name="department" required><option value="" selected disabled>Select a department</option></select></div>
-          <div class="field"><label for="admin-program-type">Program</label><select id="admin-program-type" name="type" required><option value="" selected disabled>Select a type</option><option value="Program">Program</option><option value="Meeting">Meeting</option><option value="Benchmarking">Benchmarking</option></select></div>
-          <div class="field"><label for="admin-program-date">Date</label><input id="admin-program-date" name="date" type="date" required></div>
-          <div class="field"><label for="admin-program-name">Name</label><input id="admin-program-name" name="name" type="text" maxlength="200" placeholder="Enter Program" required></div>
-          <button class="submit" type="submit">Create for department</button>
-        </form>
-        <p class="status" id="admin-program-status" role="status" aria-live="polite"></p>
         <form id="admin-email-form">
           <div class="field"><label for="admin-email">Admin recovery email</label><input id="admin-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="Enter an email you can access" required></div>
           <button class="submit" type="submit">Save recovery email</button>
@@ -1022,9 +1014,9 @@
     <p class="status" id="data-status" role="status" aria-live="polite"></p>
   </main>
   </div>
-  <script src="api.js?v=shared-review-dashboard-v1" defer></script>
-  <script src="workspace.js?v=shared-review-dashboard-v1" defer></script>
-  <script src="home.js?v=shared-review-dashboard-v1" defer></script>
+  <script src="api.js?v=admin-create-removal-v1" defer></script>
+  <script src="workspace.js?v=admin-create-removal-v1" defer></script>
+  <script src="home.js?v=admin-create-removal-v1" defer></script>
   <script>
     const signInScene = document.getElementById("portal-shell");
     const hasReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -19,6 +19,9 @@ function configureDepartmentDashboard(user) {
   currentDepartmentStage = stage;
   if (!stage) return;
 
+  document.querySelectorAll("[data-add-program-link]").forEach((link) => {
+    link.hidden = true;
+  });
   const stageName = stage === "omm"
     ? "OMM"
     : stage[0].toUpperCase() + stage.slice(1);
